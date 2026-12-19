@@ -8,6 +8,9 @@ data/local-state.json.tmp
 data/local-state.*.json
 data/drive_storage/
 data/evidence/
+data/user-drafts.json
+data/user-drafts.json.tmp
+data/gateway-cache/
 
 # Local secrets and generated QA artifacts
 .env

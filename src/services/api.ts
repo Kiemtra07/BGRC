@@ -15,6 +15,9 @@ import {
   AuditCampaign, CampaignImportDraft, CreateAuditCampaignDTO, UpdateAuditCampaignDTO, UpdateOrgUnitDTO, UpdateUserDTO,
   BulkOrgUnitImportDTO, BulkOrgUnitImportResult,
 } from '../../shared/contracts';
+import { EvidenceLoadError, describeEvidenceFailure, evidenceNetworkFailure } from '../lib/evidence-errors';
+import { markCachedResponse, markLiveResponse } from './connection-state';
+import type { DraftChange, DraftEntry } from './grid-drafts';
 
 export interface StagedFindingImportView {
   batch: ImportBatch;
@@ -141,6 +144,9 @@ export class ApiService {
         }
         throw error;
       }
+      // Cổng nội bộ gắn dấu lên phản hồi lấy từ bộ nhớ đệm khi bản web không với tới được.
+      const cachedAt = res.headers.get('x-gateway-cached-at');
+      if (cachedAt) markCachedResponse(cachedAt); else markLiveResponse();
       if (res.status === 204) return undefined as T;
       return await res.json();
     } finally {
@@ -367,6 +373,31 @@ export class ApiService {
     return this.request(`/findings/${id}/special-case`, { method: 'PUT', body: JSON.stringify(dto) });
   }
   public getMyWork = (): Promise<MyWorkQueue> => this.request('/workspace/my-work');
+
+  /** Nháp đang soạn của chính người dùng, lưu ở máy chủ để không mất khi đóng trình duyệt hay đổi máy. */
+  public getDrafts = (scope: string): Promise<{ scope: string; drafts: Record<string, DraftEntry> }> =>
+    this.request(`/me/drafts/${encodeURIComponent(scope)}`);
+
+  public saveDrafts = (scope: string, drafts: Record<string, DraftChange>): Promise<{ scope: string; drafts: Record<string, DraftEntry> }> =>
+    this.request(`/me/drafts/${encodeURIComponent(scope)}`, { method: 'PUT', body: JSON.stringify({ drafts }) });
+
+  /**
+   * Gửi nháp lúc trang đang đóng. `keepalive` cho phép yêu cầu chạy nốt sau khi trang biến mất; không đọc
+   * được kết quả, nên phần chưa lên vẫn nằm ở máy này và được gửi lại lần mở sau.
+   */
+  public saveDraftsOnClose(scope: string, drafts: Record<string, DraftChange>): void {
+    try {
+      void fetch(`${API_BASE}/me/drafts/${encodeURIComponent(scope)}`, {
+        method: 'PUT',
+        keepalive: true,
+        credentials: 'include',
+        headers: this.csrfHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ drafts }),
+      }).catch(() => undefined);
+    } catch {
+      // Thân yêu cầu quá lớn cho keepalive: bỏ qua, nháp vẫn nằm ở máy này.
+    }
+  }
   public followFinding = (id: string): Promise<FindingFollowResult> => this.request(`/findings/${id}/follow`, { method: 'PUT' });
   public unfollowFinding = (id: string): Promise<FindingFollowResult> => this.request(`/findings/${id}/follow`, { method: 'DELETE' });
   public acceptWork = (dto: WorkspaceTargetCommandDTO): Promise<WorkspaceTarget> => this.request('/workspace/accepted', { method: 'PUT', body: JSON.stringify(dto) });
@@ -521,8 +552,16 @@ export class ApiService {
     });
   }
   public async getEvidenceBlob(evidence: EvidenceObject): Promise<Blob> {
-    const res = await fetch(evidence.driveUrl, { credentials: 'same-origin' });
-    if (!res.ok) throw new Error('Không thể tải bản xem trước của bằng chứng.');
+    let res: Response;
+    try {
+      res = await fetch(evidence.driveUrl, { credentials: 'same-origin' });
+    } catch {
+      throw new EvidenceLoadError(evidenceNetworkFailure);
+    }
+    if (!res.ok) {
+      const problem = await res.json().catch(() => ({})) as { code?: string };
+      throw new EvidenceLoadError(describeEvidenceFailure(res.status, problem.code));
+    }
     return res.blob();
   }
   public async getEvidenceBlobUrl(evidence: EvidenceObject): Promise<string> {

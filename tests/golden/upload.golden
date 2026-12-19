@@ -1,0 +1,70 @@
+# Kịch bản vàng tải minh chứng. Sinh bằng: UPDATE_GOLDEN=1 npm run test:golden. Không sửa tay.
+
+## U01 ai được tải theo trạng thái
+                         PENDING                    REJECTED                   SUBMITTED_BRANCH           SUBMITTED_BRANCH_LEADER    SUBMITTED_INTERNAL         WAIVED_RESOLVED           
+ADMIN                    403 FORBIDDEN              403 FORBIDDEN              403 FORBIDDEN              403 FORBIDDEN              403 FORBIDDEN              403 FORBIDDEN             
+SUPERVISOR               403 FORBIDDEN              403 FORBIDDEN              403 FORBIDDEN              403 FORBIDDEN              403 FORBIDDEN              403 FORBIDDEN             
+INTERNAL_APPROVER        403 FORBIDDEN              403 FORBIDDEN              403 FORBIDDEN              403 FORBIDDEN              403 FORBIDDEN              403 FORBIDDEN             
+INTERNAL_OFFICER         403 FORBIDDEN              403 FORBIDDEN              403 FORBIDDEN              403 FORBIDDEN              403 FORBIDDEN              403 FORBIDDEN             
+BRANCH_INPUT             200                        200                        409 EVIDENCE_LOCKED_AFTER_SUBMISSION 409 EVIDENCE_LOCKED_AFTER_SUBMISSION 409 EVIDENCE_LOCKED_AFTER_SUBMISSION 409 EVIDENCE_LOCKED_AFTER_SUBMISSION
+BRANCH_CONTROLLER        403 FORBIDDEN              403 FORBIDDEN              403 FORBIDDEN              403 FORBIDDEN              403 FORBIDDEN              403 FORBIDDEN             
+BRANCH_CONTROLLER_OTHER  403 FORBIDDEN              403 FORBIDDEN              403 FORBIDDEN              403 FORBIDDEN              403 FORBIDDEN              403 FORBIDDEN             
+BRANCH_LEADER            403 FORBIDDEN              403 FORBIDDEN              403 FORBIDDEN              403 FORBIDDEN              403 FORBIDDEN              403 FORBIDDEN             
+BRANCH_LEADER_OTHER      403 FORBIDDEN              403 FORBIDDEN              403 FORBIDDEN              403 FORBIDDEN              403 FORBIDDEN              403 FORBIDDEN             
+VIEWER                   403 FORBIDDEN              403 FORBIDDEN              403 FORBIDDEN              403 FORBIDDEN              403 FORBIDDEN              403 FORBIDDEN             
+BRANCH_DUAL              200                        200                        409 EVIDENCE_LOCKED_AFTER_SUBMISSION 409 EVIDENCE_LOCKED_AFTER_SUBMISSION 409 EVIDENCE_LOCKED_AFTER_SUBMISSION 409 EVIDENCE_LOCKED_AFTER_SUBMISSION
+OTHER_BRANCH_CONTROLLER  404 FINDING_NOT_FOUND      404 FINDING_NOT_FOUND      404 FINDING_NOT_FOUND      404 FINDING_NOT_FOUND      404 FINDING_NOT_FOUND      404 FINDING_NOT_FOUND     
+số tệp được nhận thêm sau 12 lần tải: PENDING=2 REJECTED=2 SUBMITTED_BRANCH=0 SUBMITTED_BRANCH_LEADER=0 SUBMITTED_INTERNAL=0 WAIVED_RESOLVED=0
+
+## U02 loại tệp và nội dung
+PDF hợp lệ                           200
+PNG hợp lệ                           200
+JPG hợp lệ                           200
+JPEG hợp lệ                          200
+DOCX hợp lệ                          200
+XLSX hợp lệ                          200
+đuôi viết hoa .PDF                   200
+PDF nhưng nội dung là chữ thường     415 EVIDENCE_SIGNATURE_INVALID
+PNG khai báo mà nội dung là PDF      415 EVIDENCE_SIGNATURE_INVALID
+DOCX thiếu word/document.xml         415 EVIDENCE_SIGNATURE_INVALID
+XLSX thiếu xl/workbook.xml           415 EVIDENCE_SIGNATURE_INVALID
+loại khai báo không khớp đuôi        415 EVIDENCE_TYPE_NOT_ALLOWED
+đuôi .exe                            415 EVIDENCE_TYPE_NOT_ALLOWED
+đuôi .txt                            415 EVIDENCE_TYPE_NOT_ALLOWED
+không có đuôi                        415 EVIDENCE_TYPE_NOT_ALLOWED
+đuôi kép .exe.pdf                    415 DOUBLE_EXTENSION_REJECTED
+đuôi kép .js.png                     415 DOUBLE_EXTENSION_REJECTED
+tệp rỗng                             413 EVIDENCE_SIZE_INVALID
+không có phần tệp                    422 EVIDENCE_REQUIRED
+lớn hơn 25 MB                        413 INVALID_REQUEST_BODY
+số minh chứng của hồ sơ: 7
+
+## U03 làm sạch tên tệp
+"Báo cáo (bản 1)#2.pdf"            200 lưu thành "Báo cáo _bản 1__2.pdf"
+"chứng   từ   ngày.pdf"            200 lưu thành "chứng từ ngày.pdf"
+"a;b,c.pdf"                        200 lưu thành "a_b_c.pdf"
+"tên-có-dấu_và.số 12.pdf"          200 lưu thành "tên-có-dấu_và.số 12.pdf"
+"..pdf"                            200 lưu thành "..pdf"
+"x%20y.pdf"                        200 lưu thành "x_20y.pdf"
+
+## U04 phiên tải trực tiếp
+BRANCH_INPUT       hợp lệ                     200 uploadMode=local
+BRANCH_CONTROLLER  người không có quyền tải   403 FORBIDDEN
+BRANCH_INPUT       đuôi .exe                  415 EVIDENCE_TYPE_NOT_ALLOWED
+BRANCH_INPUT       lớn hơn 25 MB              422 VALIDATION_ERROR
+BRANCH_INPUT       kích thước 0               422 VALIDATION_ERROR
+BRANCH_INPUT       tên có đường dẫn           415 UNSAFE_FILE_NAME
+BRANCH_INPUT       thiếu mã băm               422 VALIDATION_ERROR
+hoàn tất khi chưa có phiên tải: 409 EVIDENCE_UPLOAD_SESSION_INVALID
+
+## U05 thu hồi tài liệu
+thiếu lý do: 422 VALIDATION_ERROR
+lý do quá ngắn (1 ký tự): 422 VALIDATION_ERROR
+người kiểm soát chi nhánh thu hồi: 403 FORBIDDEN
+chi nhánh khác thu hồi: 404 FINDING_NOT_FOUND
+mã tài liệu không có: 404 EVIDENCE_NOT_FOUND
+thu hồi đúng: 204
+thu hồi lần hai: 404 EVIDENCE_NOT_FOUND
+số minh chứng sau khi thu hồi: 0
+hồ sơ đã gửi kiểm soát, thu hồi: 409 EVIDENCE_LOCKED_AFTER_SUBMISSION
+hồ sơ đã gửi kiểm soát, tải thêm: 409 EVIDENCE_LOCKED_AFTER_SUBMISSION

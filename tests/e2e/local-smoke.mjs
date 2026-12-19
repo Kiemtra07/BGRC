@@ -12,9 +12,16 @@ const browser = await chromium.launch({ headless: true, ...(executablePath ? { e
 const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
 const consoleErrors = [];
 const failedResponses = [];
-page.on('console', message => { if (message.type() === 'error') consoleErrors.push(message.text()); });
+// Kho tệp Google Drive trên máy dev có thể chưa được kết nối. Khi đó tệp minh chứng trả 503 và khung xem tệp
+// báo đúng nguyên nhân (đã có test riêng cho câu chữ đó), nên lỗi mạng này không làm hỏng bài.
+const isStorageNotConnected = (url, status) => status === 503 && /\/api\/v1\/evidence\/[^/]+\/content/.test(url);
+page.on('console', message => {
+  if (message.type() !== 'error') return;
+  if (/status of 503/.test(message.text()) && isStorageNotConnected(message.location().url, 503)) return;
+  consoleErrors.push(message.text());
+});
 page.on('pageerror', error => consoleErrors.push(error.message));
-page.on('response', response => { if (response.status() >= 400) failedResponses.push(`${response.status()} ${response.url()}`); });
+page.on('response', response => { if (response.status() >= 400 && !isStorageNotConnected(response.url(), response.status())) failedResponses.push(`${response.status()} ${response.url()}`); });
 
 // Sau khi đăng nhập màn hình mở ở "Chờ bạn xử lý"; danh sách khách hàng chỉ có sau khi bấm Tìm kiếm.
 const showResults = async () => {
@@ -121,13 +128,16 @@ try {
   await page.getByRole('button', { name: 'Báo cáo', exact: true }).click();
   await page.getByRole('heading', { name: 'Báo cáo', exact: true }).waitFor();
   await page.getByTestId('reports-workspace').waitFor();
+  await page.getByTestId('report-picker').waitFor();
+  // Màn Báo cáo mở ở chế độ Kết quả với một mẫu dựng sẵn. Muốn đổi bộ lọc phải sang "Tự thiết kế".
+  await page.getByRole('tab', { name: 'Tự thiết kế', exact: true }).click();
   await page.getByRole('button', { name: 'Lưu cách xem', exact: true }).click();
   await page.getByRole('button', { name: 'Lưu mẫu', exact: true }).waitFor();
   await page.getByRole('button', { name: 'Lưu cách xem', exact: true }).click();
-  await page.getByLabel('Mẫu báo cáo').waitFor();
-  await page.getByRole('button', { name: /Xuất Excel/ }).waitFor();
-  await page.getByRole('button', { name: /Xuất HTML/ }).waitFor();
-  await page.getByText('Bộ lọc', { exact: false }).first().waitFor();
+  await page.getByText('Xuất báo cáo', { exact: true }).click();
+  await page.getByRole('button', { name: /Excel/ }).waitFor();
+  await page.getByRole('button', { name: /HTML/ }).waitFor();
+  await page.getByText('Xuất báo cáo', { exact: true }).click();
   await page.getByRole('button', { name: 'Thêm điều kiện', exact: true }).click();
   await page.getByLabel('Nội dung lọc 1').selectOption('dimension.branch');
   await page.getByLabel('Giá trị lọc').selectOption('635');
@@ -136,7 +146,7 @@ try {
     const body = response.request().postDataJSON();
     return body.rules?.some(rule => rule.key === 'dimension.branch' && rule.operator === 'op.eq' && rule.value === '635');
   });
-  await page.getByRole('button', { name: 'Xem báo cáo', exact: true }).click();
+  await page.getByRole('button', { name: 'Chạy báo cáo', exact: true }).click();
   await filteredReportResponse;
   const reportScreenshot = path.resolve('tests/e2e/artifacts/reports-filtered-desktop.png');
   await page.screenshot({ path: reportScreenshot, fullPage: true });
@@ -192,12 +202,13 @@ try {
   await page.getByRole('button', { name: 'Người dùng', exact: true }).click();
   await page.getByTestId('admin-user-directory').waitFor();
   await page.getByRole('tab', { name: 'Khối nội bộ' }).waitFor();
-  await page.getByText('Phê duyệt HT', { exact: true }).first().waitFor();
-  await page.getByText('Trưởng nhóm', { exact: true }).first().waitFor();
+  // Tên vai trò cũng nằm trong ô lọc (thẻ option ẩn), nên chỉ tính phần tử đang hiện.
+  await page.getByText('Phê duyệt HT', { exact: true }).locator('visible=true').first().waitFor();
+  await page.getByText('Trưởng nhóm', { exact: true }).locator('visible=true').first().waitFor();
   await page.getByRole('tab', { name: 'Theo địa bàn' }).click();
   await page.getByText('Cụm chỉ dùng để nhóm địa bàn; quyền duyệt thuộc kiểm soát chi nhánh.', { exact: true }).waitFor();
   await page.getByText('Chi nhánh 635', { exact: true }).waitFor();
-  await page.getByText('Kiểm soát chi nhánh', { exact: true }).first().waitFor();
+  await page.getByText('Kiểm soát chi nhánh', { exact: true }).locator('visible=true').first().waitFor();
   const adminUsersScreenshot = path.resolve('tests/e2e/artifacts/admin-users-geography-desktop.png');
   await page.screenshot({ path: adminUsersScreenshot, fullPage: true });
 
@@ -219,7 +230,8 @@ try {
   await page.getByRole('button', { name: 'Nhật ký', exact: true }).click();
   await auditResponse;
   await page.getByText('Nhật ký xử lý').waitFor();
-  await page.locator('table').getByText('Gửi kiểm soát chi nhánh', { exact: true }).first().waitFor();
+  // Chính lần đăng nhập của admin ở đầu bài là một dòng nhật ký; không dựa vào dữ liệu nghiệp vụ tích lũy từ trước.
+  await page.locator('table').getByText('Đăng nhập thành công', { exact: true }).first().waitFor();
   await page.waitForTimeout(250); // Let tab color transitions settle before visual evidence.
   const adminAuditScreenshot = path.resolve('tests/e2e/artifacts/admin-audit-desktop.png');
   await page.screenshot({ path: adminAuditScreenshot, fullPage: true });
@@ -231,7 +243,7 @@ try {
   await page.screenshot({ path: adminAuditMobileScreenshot, fullPage: true });
 
   const unnamedButtons = await page.locator('button:visible').evaluateAll(buttons => buttons.filter(button => !(button.getAttribute('aria-label') || button.getAttribute('title') || button.textContent?.trim())).length);
-  if (consoleErrors.length) throw new Error(`Browser console errors: ${consoleErrors.join(' | ')}`);
+  if (consoleErrors.length) throw new Error(`Browser console errors: ${consoleErrors.join(' | ')}; phản hồi lỗi: ${failedResponses.join(' | ')}`);
   if (failedResponses.length) throw new Error(`Failed responses: ${failedResponses.join(' | ')}`);
   if (unnamedButtons) throw new Error(`Found ${unnamedButtons} visible button(s) without accessible name.`);
 

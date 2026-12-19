@@ -1,0 +1,56 @@
+# Kịch bản vàng xác thực và phiên. Sinh bằng: UPDATE_GOLDEN=1 npm run test:golden. Không sửa tay.
+
+## A01 đăng nhập
+admin             200 id=user-admin vai trò=ADMIN cổng=INTERNAL
+branchInput       200 id=user-branch-635 vai trò=BRANCH_INPUT cổng=BRANCH
+branchController  200 id=user-branch-controller-635 vai trò=BRANCH_CONTROLLER cổng=BRANCH
+internalOfficer   200 id=user-internal-officer vai trò=INTERNAL_OFFICER cổng=INTERNAL
+sai mật khẩu                   401 INVALID_CREDENTIALS
+tên đăng nhập không có         401 INVALID_CREDENTIALS
+tên viết hoa                   200
+tên có khoảng trắng hai đầu    200
+dạng email                     200
+thiếu mật khẩu                 422 VALIDATION_ERROR
+thiếu tên đăng nhập            422 VALIDATION_ERROR
+mật khẩu rỗng                  422 VALIDATION_ERROR
+thân yêu cầu rỗng              422 VALIDATION_ERROR
+sai mật khẩu và tên không có trả cùng một thân lỗi: true
+
+## A02 cookie và vòng đời phiên
+cookie phiên: HttpOnly=true SameSite=Lax Path=/ Max-Age=28800
+cookie CSRF: HttpOnly=false SameSite=Lax Path=/ Max-Age=28800
+đọc /me khi có phiên: 200 id=user-branch-controller-635
+đọc /me khi không có cookie: 401 AUTH_REQUIRED
+đọc /me với mã phiên giả: 401 AUTH_REQUIRED
+đăng xuất: 204, xóa cookie: audit_bgs_session= | audit_bgs_csrf=
+đọc /me sau khi đăng xuất, cùng cookie cũ: 401 AUTH_REQUIRED
+đăng xuất lần hai với phiên đã hủy: 204
+làm mới phiên khi không dùng Supabase: 404 SUPABASE_AUTH_NOT_ENABLED
+
+## A03 CSRF
+không có Origin: 403 CSRF_ORIGIN_REJECTED
+Origin của trang khác: 403 CSRF_ORIGIN_REJECTED
+đúng Origin, thiếu mã CSRF: 403 CSRF_TOKEN_REQUIRED
+đúng Origin, mã CSRF sai: 403 CSRF_TOKEN_INVALID
+đúng Origin, đúng mã CSRF (tới được nghiệp vụ, mật khẩu hiện tại sai): 422 CURRENT_PASSWORD_INVALID
+thao tác đọc không cần Origin hay mã CSRF: 200
+thao tác ghi không dùng cookie (cầu nối tiêu đề x-user-id của môi trường test) không bị kiểm CSRF: 422 CURRENT_PASSWORD_INVALID
+
+## A04 đổi mật khẩu
+mật khẩu mới 11 ký tự: 422 VALIDATION_ERROR
+mật khẩu mới 12 ký tự nhưng mật khẩu hiện tại sai: 422 CURRENT_PASSWORD_INVALID
+thiếu mật khẩu hiện tại: 422 CURRENT_PASSWORD_INVALID
+thiếu mật khẩu mới: 422 VALIDATION_ERROR
+mật khẩu mới dài 201 ký tự: 422 VALIDATION_ERROR
+đổi đúng: 200
+phiên vừa đổi mật khẩu, sau khi đổi (cũng bị thu hồi): 401 AUTH_REQUIRED
+phiên khác của cùng người dùng: 401 AUTH_REQUIRED
+đăng nhập bằng mật khẩu cũ: 401 INVALID_CREDENTIALS
+đăng nhập bằng mật khẩu mới: 200
+
+## A05 khóa tạm
+chín lần sai liên tiếp: 1:401 INVALID_CREDENTIALS 2:401 INVALID_CREDENTIALS 3:401 INVALID_CREDENTIALS 4:401 INVALID_CREDENTIALS 5:401 INVALID_CREDENTIALS 6:401 INVALID_CREDENTIALS 7:401 INVALID_CREDENTIALS 8:401 INVALID_CREDENTIALS 9:429 LOGIN_TEMPORARILY_LOCKED
+đúng mật khẩu khi đang bị khóa: 429 LOGIN_TEMPORARILY_LOCKED
+cùng tên viết hoa khi đang bị khóa: 429 LOGIN_TEMPORARILY_LOCKED
+tài khoản khác không bị khóa lây: 200
+tên không tồn tại cũng đếm và khóa như tên thật: 1:401 INVALID_CREDENTIALS 2:401 INVALID_CREDENTIALS 3:401 INVALID_CREDENTIALS 4:401 INVALID_CREDENTIALS 5:401 INVALID_CREDENTIALS 6:401 INVALID_CREDENTIALS 7:401 INVALID_CREDENTIALS 8:401 INVALID_CREDENTIALS 9:429 LOGIN_TEMPORARILY_LOCKED

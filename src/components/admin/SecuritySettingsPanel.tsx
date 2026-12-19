@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { CircleCheck, Loader2, ShieldCheck, ShieldOff, TriangleAlert } from 'lucide-react';
 import { MfaPolicy, SecuritySettingsResponse, mfaPolicyLabels } from '../../../shared/contracts';
 import { api } from '../../services/api';
+import { QrCode } from '../common/QrCode';
+import { useStepUp } from '../common/StepUpDialog';
 
 /**
  * Google Authenticator is a system policy, not a per-account preference. Enrolment is still
@@ -26,12 +28,8 @@ export const SecuritySettingsPanel: React.FC = () => {
   const [recoveryCodes, setRecoveryCodes] = useState<{ fullName: string; codes: string[] } | null>(null);
   const mountedRef = useRef(true);
 
-  const confirmSensitiveAction = async (): Promise<boolean> => {
-    const password = window.prompt('Nhập lại mật khẩu hiện tại để xác nhận thao tác bảo mật');
-    if (!password) return false;
-    await api.stepUp({ password });
-    return true;
-  };
+  const { stepUp, dialog: stepUpDialog } = useStepUp();
+  const confirmSensitiveAction = (): Promise<boolean> => stepUp('xác nhận thao tác bảo mật');
 
   /** Issue or revoke one person's TOTP secret. The server refuses a revoke the policy still needs. */
   const setEnrolment = async (userId: string, fullName: string, enabled: boolean) => {
@@ -134,6 +132,7 @@ export const SecuritySettingsPanel: React.FC = () => {
 
   return (
     <div className="space-y-4" data-testid="security-settings-panel">
+      {stepUpDialog}
       <section className="rounded-2xl border border-rule bg-white p-5 shadow-panel">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
@@ -189,8 +188,10 @@ export const SecuritySettingsPanel: React.FC = () => {
             <h4 className="flex items-center gap-2 text-sm font-bold text-ok"><CircleCheck className="h-4 w-4" />Xác nhận thiết bị cho {issued.fullName}</h4>
             <button type="button" onClick={() => setIssued(null)} className="text-xs font-bold text-slate-600 hover:text-slate-900">Đóng</button>
           </div>
-            <p className="mt-1 text-xs leading-5 text-slate-600">Trong Google Authenticator, chọn nhập khóa thiết lập và dán mã bí mật bên dưới. Sau đó gõ mã 6 chữ số đang hiện trong ứng dụng để xác nhận. Đóng khung này là không xem lại được.</p>
-          <dl className="mt-3 grid gap-2 sm:grid-cols-2">
+            <p className="mt-1 text-xs leading-5 text-slate-600">Trong Google Authenticator, bấm dấu + rồi chọn Quét mã QR. Không quét được thì chọn nhập khóa thiết lập và dán mã bí mật bên dưới. Sau đó gõ mã 6 chữ số đang hiện trong ứng dụng để xác nhận. Đóng khung này là không xem lại được.</p>
+          <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-start">
+          <QrCode value={issued.otpauthUri} label={`Mã QR thiết lập Authenticator cho ${issued.fullName}`} />
+          <dl className="grid min-w-0 flex-1 gap-2 sm:grid-cols-2">
             <div className="rounded-lg border border-rule bg-white p-2.5">
               <dt className="text-xs font-bold text-slate-500">Mã bí mật</dt>
               <dd className="mt-1 select-all break-all font-mono text-sm font-bold text-slate-900">{issued.secret}</dd>
@@ -200,6 +201,7 @@ export const SecuritySettingsPanel: React.FC = () => {
               <dd className="mt-1 select-all break-all font-mono text-xs font-semibold text-slate-900">{issued.otpauthUri}</dd>
             </div>
           </dl>
+          </div>
           <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-end">
             <label className="grid gap-1 text-xs font-bold text-slate-600">Mã 6 chữ số
               <input value={issued.code} onChange={event => setIssued(previous => previous ? { ...previous, code: event.target.value.replace(/\D/g, '').slice(0, 6) } : previous)} inputMode="numeric" autoComplete="one-time-code" className="w-44 rounded-lg border border-ok-border px-3 py-2 font-mono text-sm font-bold tracking-[0.2em] text-slate-900" />

@@ -6,6 +6,7 @@ import {
 import type { PDFDocumentLoadingTask, PDFDocumentProxy, RenderTask } from 'pdfjs-dist';
 import { EvidenceObject } from '../../../shared/contracts';
 import { api } from '../../services/api';
+import { EvidenceFailure, EvidenceLoadError } from '../../lib/evidence-errors';
 
 interface Props {
   evidence: EvidenceObject;
@@ -49,7 +50,7 @@ function useDragToPan() {
 
 export const EvidenceViewer: React.FC<Props> = ({ evidence }) => {
   const [blob, setBlob] = useState<Blob | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<EvidenceFailure | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -57,11 +58,14 @@ export const EvidenceViewer: React.FC<Props> = ({ evidence }) => {
     setError(null);
     api.getEvidenceBlob(evidence)
       .then(result => { if (active) setBlob(result); })
-      .catch(reason => { if (active) setError(reason instanceof Error ? reason.message : 'Không thể tải tệp bằng chứng.'); });
+      .catch(reason => {
+        if (!active) return;
+        setError(reason instanceof EvidenceLoadError ? reason.failure : { message: 'Không thể tải tệp bằng chứng.', hint: 'Tải lại trang rồi mở lại tệp.' });
+      });
     return () => { active = false; };
   }, [evidence.id, evidence.updatedAt]);
 
-  if (error) return <ViewerError message={error} />;
+  if (error) return <ViewerError message={error.message} hint={error.hint} />;
   if (!blob) return <div className="flex h-full min-h-[360px] items-center justify-center" role="status"><Loader2 className="h-7 w-7 animate-spin text-brand-600" /><span className="sr-only">Đang tải tệp</span></div>;
 
   const extension = evidence.fileName.split('.').pop()?.toLowerCase();
@@ -274,11 +278,11 @@ const ToolButton: React.FC<{ label: string; onClick: () => void; disabled?: bool
   </button>
 );
 
-const ViewerError: React.FC<{ message: string }> = ({ message }) => (
+const ViewerError: React.FC<{ message: string; hint?: string }> = ({ message, hint = 'Kiểm tra quyền truy cập hoặc tải lại tệp từ hồ sơ.' }) => (
   <div role="alert" className="flex h-full min-h-[360px] flex-col items-center justify-center p-8 text-center text-xs text-slate-600">
     <AlertTriangle className="mb-3 h-8 w-8 text-amber-600" />
     <p className="max-w-sm font-semibold">{message}</p>
-    <p className="mt-2 text-slate-500">Kiểm tra quyền truy cập hoặc tải lại tệp từ hồ sơ.</p>
+    <p className="mt-2 max-w-sm text-slate-500">{hint}</p>
   </div>
 );
 

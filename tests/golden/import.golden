@@ -1,0 +1,65 @@
+# Kịch bản vàng nhập hồ sơ hàng loạt. Sinh bằng: UPDATE_GOLDEN=1 npm run test:golden. Không sửa tay.
+
+## I01 ai được nhập
+ADMIN                    201 READY_TO_COMMIT tổng=1 hợp lệ=1 lỗi=0
+SUPERVISOR               201 READY_TO_COMMIT tổng=1 hợp lệ=1 lỗi=0
+INTERNAL_APPROVER        403 FORBIDDEN
+INTERNAL_OFFICER         201 READY_TO_COMMIT tổng=1 hợp lệ=1 lỗi=0
+BRANCH_INPUT             403 FORBIDDEN
+BRANCH_CONTROLLER        403 FORBIDDEN
+BRANCH_CONTROLLER_OTHER  403 FORBIDDEN
+BRANCH_LEADER            403 FORBIDDEN
+BRANCH_LEADER_OTHER      403 FORBIDDEN
+VIEWER                   403 FORBIDDEN
+BRANCH_DUAL              403 FORBIDDEN
+OTHER_BRANCH_CONTROLLER  403 FORBIDDEN
+cán bộ nội bộ, thiếu khóa 422 IDEMPOTENCY_KEY_REQUIRED
+khách chưa đăng nhập     401
+
+## I02 kiểm từng dòng
+dòng hợp lệ                      201 READY_TO_COMMIT
+thiếu mô tả                      201 VALIDATED_WITH_ERRORS description:too_small
+mô tả quá ngắn                   201 VALIDATED_WITH_ERRORS description:too_small
+thiếu CIF                        201 VALIDATED_WITH_ERRORS cif:too_small
+thiếu tên khách hàng             201 VALIDATED_WITH_ERRORS customerName:too_small
+thiếu mã lỗi                     201 VALIDATED_WITH_ERRORS errorCode:too_small
+thiếu tiêu đề lỗi                201 VALIDATED_WITH_ERRORS errorTitle:too_small
+dư nợ âm                         201 VALIDATED_WITH_ERRORS exposureAmount:too_small
+dư nợ là chữ                     201 VALIDATED_WITH_ERRORS exposureAmount:invalid_type
+ngày kiểm toán sai định dạng     201 VALIDATED_WITH_ERRORS auditDate:invalid_string, auditDate:custom
+ngày kiểm toán không có thật     201 VALIDATED_WITH_ERRORS auditDate:custom
+thiếu mã chi nhánh               201 VALIDATED_WITH_ERRORS branchCode:too_small
+
+## I03 lô sai từ đầu
+loại báo cáo không có: 422 IMPORT_CHANNEL_INVALID
+không ghi loại báo cáo: 422 IMPORT_CHANNEL_INVALID
+chuyên đề không có: 422 IMPORT_CAMPAIGN_INVALID
+không có dòng nào: 422 VALIDATION_ERROR
+thiếu tên tệp nguồn: 422 VALIDATION_ERROR
+kiểu nguồn lạ: 422 VALIDATION_ERROR
+5001 dòng: 422 VALIDATION_ERROR
+
+## I04 nhập từng đợt
+lập lô: 201 VALIDATED_WITH_ERRORS tổng=3 hợp lệ=2 lỗi=1
+lập lại cùng khóa, cùng thân: 201 cùng lô=true
+lập lại cùng khóa, thân khác: 409 IDEMPOTENCY_CONFLICT
+nhập hết, không cho nhập một phần, còn dòng lỗi: 409 IMPORT_STAGING_HAS_ERRORS
+đợt 1 (1 dòng): 200 COMMITTING đã nhập=1 còn=1
+đợt 1 gửi lại cùng khóa: 200 đã nhập=1 còn=1 giống bản đầu=true
+đợt 2 (1 dòng): 200 COMMITTED đã nhập=2 còn=0
+đợt 3 khi đã xong: 200 COMMITTED đã nhập=2
+trạng thái từng dòng: 1=COMMITTED 2=COMMITTED 3(lỗi)=không nhập
+maxRows = 0: 422 VALIDATION_ERROR
+lô không có: 404 IMPORT_BATCH_NOT_FOUND
+
+## I05 trùng lặp và phạm vi xem
+lần 1: 200 COMMITTED đã nhập=1 trùng=0
+lần 2 cùng CIF và mã lỗi: 200 COMMITTED đã nhập=0 trùng=1
+số hồ sơ mã lỗi TD96.01 (chi nhánh 635) mỗi tác nhân thấy: ADMIN=1 SUPERVISOR=1 INTERNAL_APPROVER=1 INTERNAL_OFFICER=1 BRANCH_INPUT=0 BRANCH_CONTROLLER=0 BRANCH_CONTROLLER_OTHER=0 BRANCH_LEADER=0 BRANCH_LEADER_OTHER=0 VIEWER=0 BRANCH_DUAL=0 OTHER_BRANCH_CONTROLLER=1
+danh sách lô nhập của cán bộ: 200
+danh sách lô nhập của cán bộ chi nhánh: 403 FORBIDDEN
+
+## I06 nhập một lần
+một lần có dòng lỗi: 422 VALIDATION_ERROR 
+một lần toàn dòng đúng: 201 ["batchId","customerCount","duplicateCount","findingCount","findings","sourceFileName"]
+cán bộ chi nhánh nhập một lần: 403 FORBIDDEN

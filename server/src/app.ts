@@ -155,6 +155,10 @@ import { PostgresWorkflowEventLedger } from './repositories/workflow-event-ledge
 import { PostgresSecurityEventLedger } from './repositories/security-event-ledger';
 import { decodeFindingListCursor, encodeFindingListCursor, PostgresFindingRecords } from './repositories/finding-records';
 import { PostgresAuthSecurityState } from './repositories/auth-security-state';
+import {
+  DRAFT_LIMITS, DRAFT_SCOPES, DraftStoreUnavailableError, FileUserDraftStore, PostgresUserDrafts, UnavailableUserDraftStore,
+  type DraftChange, type UserDraftStore,
+} from './repositories/user-drafts';
 import { insertOutboxEvents, type EnqueueOutboxEvent, PostgresOutbox } from './repositories/outbox';
 import { createStagedImportCheckpointEvent } from './modules/ingestion/staged-import-background';
 import { initialEvidenceScanDisposition } from './security/evidence-scan-policy';
@@ -3994,6 +3998,61 @@ app.post('/api/v1/auth/password', async (req: FastifyRequest<{ Body: unknown }>)
 app.get('/api/v1/me', async (req) => {
   const user = getCurrentUser(req);
   return { user };
+});
+
+// Nháp giải trình đang soạn, lưu theo người dùng để không mất khi đóng trình duyệt hay đổi máy.
+// Bảng riêng (migration 0133) nên mỗi lần lưu chỉ ghi các hàng của chính người đó, không đụng snapshot.
+async function publicTableExists(poolLike: PostgresPoolLike, name: string): Promise<boolean> {
+  const client = await poolLike.connect();
+  try {
+    const result = await client.query('SELECT to_regclass($1) IS NOT NULL AS present', [`public.${name}`]);
+    return result.rows[0]?.present === true;
+  } catch {
+    return false;
+  } finally {
+    client.release();
+  }
+}
+
+const userDraftStore: UserDraftStore = stateRepository instanceof PostgresStateRepository
+  ? (await publicTableExists(pool as unknown as PostgresPoolLike, 'user_drafts')
+    ? new PostgresUserDrafts(pool as unknown as PostgresPoolLike)
+    : new UnavailableUserDraftStore('Chưa có bảng user_drafts (migration 0133).'))
+  : new FileUserDraftStore(process.env.NODE_ENV === 'test' ? undefined : path.join(process.cwd(), 'data', 'user-drafts.json'));
+
+const DraftScopeSchema = z.enum(DRAFT_SCOPES);
+const DraftChangesBodySchema = z.object({
+  drafts: z.record(
+    z.string().min(1).max(DRAFT_LIMITS.maxKeyLength).refine(key => key !== '__proto__', 'Khóa nháp không hợp lệ.'),
+    z.union([z.null(), z.object({ text: z.string().max(DRAFT_LIMITS.maxTextLength), updatedAt: z.string().datetime() })]),
+  ).refine(value => Object.keys(value).length <= DRAFT_LIMITS.maxPerScope, `Mỗi lần gửi tối đa ${DRAFT_LIMITS.maxPerScope} nháp.`),
+});
+
+function draftStoreUnavailable(error: unknown): never {
+  if (error instanceof DraftStoreUnavailableError) {
+    throw new HttpProblem(503, 'DRAFT_STORE_UNAVAILABLE', 'Chưa lưu nháp lên máy chủ được', 'Máy chủ chưa sẵn sàng lưu nháp. Nháp vẫn được giữ trên máy này.');
+  }
+  throw error;
+}
+
+app.get('/api/v1/me/drafts/:scope', async (req: FastifyRequest<{ Params: { scope: string } }>) => {
+  const user = getCurrentUser(req);
+  const scope = DraftScopeSchema.parse(req.params.scope);
+  return { scope, drafts: await userDraftStore.list(user.id, scope).catch(draftStoreUnavailable) };
+});
+
+app.put('/api/v1/me/drafts/:scope', async (req: FastifyRequest<{ Params: { scope: string }; Body: unknown }>) => {
+  const user = getCurrentUser(req);
+  const scope = DraftScopeSchema.parse(req.params.scope);
+  const body = DraftChangesBodySchema.parse(req.body);
+  const now = new Date();
+  // Giờ máy khách chỉ để phân thắng thua giữa hai máy; không cho đặt giờ ở tương lai để chặn mọi bản sau.
+  const latest = new Date(now.getTime() + 5 * 60_000).toISOString();
+  const changes: Record<string, DraftChange> = {};
+  for (const [key, change] of Object.entries(body.drafts)) {
+    changes[key] = change === null ? null : { text: change.text, updatedAt: change.updatedAt > latest ? now.toISOString() : change.updatedAt };
+  }
+  return { scope, drafts: await userDraftStore.apply(user.id, scope, changes, now).catch(draftStoreUnavailable) };
 });
 
 app.get('/api/v1/campaigns', async (req) => {

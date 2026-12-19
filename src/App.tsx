@@ -6,9 +6,13 @@ import {
 import { AuditCampaign, DashboardSummary, Finding, LoginDTO, MyWorkQueue, OrgUnit, ReportChannel, UserProfile, WebFormFindingDTO, WorkspaceTarget, coplusRoleLabel, hasAppCapability } from '../shared/contracts';
 import { ApiError, api } from './services/api';
 import { FindingDetailPage } from './components/portal/FindingDetailPage';
+import { visibleStatusFilters, type StatusFilter } from './lib/status-filter';
+import { useListShortcuts } from './hooks/useListShortcuts';
 import { WorkspaceSidebar } from './components/portal/WorkspaceSidebar';
 import { WebFormFindingModal } from './components/ingestion/WebFormFindingModal';
 import { FindingGridWorkspace } from './components/reports/FindingGridWorkspace';
+import { OfflineBanner } from './components/common/OfflineBanner';
+import { Toaster } from './components/common/Toaster';
 import { UserProfile as LegacyUserProfile } from './types';
 import { slaStatusLabels, userRoleLabels, workflowStatusLabels } from './content/ui-copy';
 import { UserMenu } from './components/common/UserMenu';
@@ -27,7 +31,7 @@ const ReportsWorkspace = lazy(() => import('./components/reports/ReportsWorkspac
 
 type Surface = 'CASES' | 'IMPORT' | 'REPORTS' | 'ADMIN';
 /** `OVERDUE` cuts across the workflow states: a hồ sơ can be late at any step. */
-type Filter = 'ALL' | 'OVERDUE' | Finding['workflowStatus'];
+type Filter = StatusFilter;
 
 /** One request's worth of hồ sơ. The queue appends pages so customer grouping stays intact. */
 const FINDINGS_PAGE_SIZE = 100;
@@ -446,6 +450,14 @@ export const App: React.FC = () => {
     return counts;
   }, [findings]);
 
+  /** J và K đổi dòng, Enter mở hồ sơ, dấu / về ô tìm kiếm. Chỉ chạy khi bảng kết quả đang hiện và không có hộp thoại che. */
+  const listShortcuts = useListShortcuts({
+    enabled: surface === 'CASES' && !selectedCase && hasSearched && listView === 'RESULTS' && !gridMode && !createOpen,
+    count: customerCases.length,
+    onOpen: index => { const items = customerCases[index]; if (items) openCase(items); },
+    searchSelector: '[data-queue-search]',
+  });
+
   const updateFinding = (updated: Finding) => {
     setFindings(previous => previous.map(item => item.id === updated.id ? updated : item));
     setSelectedCase(previous => previous?.map(item => item.id === updated.id ? updated : item) || null);
@@ -631,6 +643,8 @@ export const App: React.FC = () => {
         </div>
       </header>
 
+      <OfflineBanner />
+
       {passwordModalOpen && <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/70 p-4"><form onSubmit={changePassword} className="w-full max-w-md space-y-4 rounded-2xl bg-white p-6 shadow-2xl"><div className="flex items-center justify-between"><h2 className="text-base font-bold">Đổi mật khẩu</h2><button type="button" onClick={() => { setPasswordModalOpen(false); setPasswordMessage(null); }} aria-label="Đóng" className="text-slate-500">×</button></div><p className="text-xs text-slate-500">Mật khẩu mới dài ít nhất 12 ký tự. Đổi xong bạn sẽ phải đăng nhập lại.</p>{passwordMessage && <div role="alert" className="rounded-lg bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">{passwordMessage}</div>}<input type="password" autoComplete="current-password" value={currentPassword} onChange={event => setCurrentPassword(event.target.value)} required placeholder="Mật khẩu hiện tại" className="min-h-11 w-full rounded-xl border border-rule px-3 text-sm" /><input type="password" autoComplete="new-password" minLength={12} required value={newPassword} onChange={event => setNewPassword(event.target.value)} placeholder="Mật khẩu mới" className="min-h-11 w-full rounded-xl border border-rule px-3 text-sm" /><button type="submit" className="min-h-11 w-full rounded-xl bg-brand-500 text-sm font-bold text-white">Lưu mật khẩu</button></form></div>}
 
       <main className={surface === 'CASES' ? 'w-full' : 'mx-auto max-w-[1480px] space-y-5 px-3 py-4 sm:px-6 sm:py-6'}>
@@ -714,7 +728,7 @@ export const App: React.FC = () => {
                 nay do khung tìm kiếm phía trên đảm nhiệm, và hai lớp lọc chồng nhau chỉ khiến người
                 dùng phải nhớ mình đã thu hẹp danh sách ở chỗ nào. */}
             <div className="-mx-1 flex gap-0.5 overflow-x-auto border-b border-rule bg-white px-3 py-2" role="group" aria-label="Lọc theo tình trạng">
-              {([['ALL', 'Tất cả'], ['OVERDUE', 'Quá hạn'], ['PENDING', 'Chờ chi nhánh'], ['SUBMITTED_BRANCH', 'Chờ kiểm soát'], ['SUBMITTED_BRANCH_LEADER', 'Chờ lãnh đạo CN'], ['SUBMITTED_INTERNAL', 'Chờ phê duyệt HT'], ['REJECTED', 'Cần bổ sung'], ['WAIVED_RESOLVED', 'Đã đóng']] as const).map(([key, label]) => {
+              {visibleStatusFilters(filterCounts, filter).map(([key, label]) => {
                 const active = filter === key;
                 const risky = key === 'OVERDUE' && filterCounts.OVERDUE > 0;
                 return <button key={key} type="button" onClick={() => setFilter(key)} aria-pressed={active} className={`inline-flex min-h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 text-xs font-bold transition-colors ${active ? 'bg-brand-500 text-white' : risky ? 'bg-risk-surface text-risk hover:bg-risk-surface/70' : 'text-slate-600 hover:bg-slate-100'}`}>
@@ -722,6 +736,7 @@ export const App: React.FC = () => {
                   <span data-numeric className={`text-xs font-black tabular-nums ${active ? 'text-white/80' : risky ? 'text-risk' : 'text-slate-400'}`}>{filterCounts[key]}</span>
                 </button>;
               })}
+              <span className="ml-auto hidden shrink-0 self-center whitespace-nowrap pl-3 text-xs text-slate-500 xl:block">Phím tắt: J, K đổi dòng; Enter mở; / tìm kiếm</span>
             </div>
 
             {/* A report type configured as "Dạng bảng Excel" is captured row by row instead of one
@@ -745,7 +760,7 @@ export const App: React.FC = () => {
                     <th scope="col" className="w-12 px-4 py-2.5"><span className="sr-only">Mở hồ sơ</span></th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-rule">{customerCases.map(items => <CustomerRow key={`${items[0].branchCode}:${items[0].cif}`} findings={items} onOpen={() => openCase(items)} />)}</tbody>
+                <tbody className="divide-y divide-rule">{customerCases.map((items, index) => <CustomerRow key={`${items[0].branchCode}:${items[0].cif}`} findings={items} active={index === listShortcuts.activeIndex} onOpen={() => openCase(items)} />)}</tbody>
               </table>
             </div>
 
@@ -801,6 +816,8 @@ export const App: React.FC = () => {
         </>}
       </main>
 
+      <Toaster />
+
       <WebFormFindingModal isOpen={createOpen} currentUser={currentUser ?? undefined} channels={channels.filter(channel => channel.isActive)} campaigns={campaigns} initialCampaignId={criteria.campaignId} orgUnits={orgUnits} onClose={() => setCreateOpen(false)} onConflict={refreshScopedData} onSubmit={async (dto: WebFormFindingDTO | WebFormFindingDTO[]) => { const rows = Array.isArray(dto) ? dto : [dto]; await api.createFindings(rows); await refreshScopedData(); setCreateOpen(false); }} />
     </div>
   );
@@ -836,12 +853,12 @@ const CaseStatusBadge: React.FC<{ findings: Finding[]; compact?: boolean }> = ({
   </div>;
 };
 
-const CustomerRow: React.FC<{ findings: Finding[]; onOpen: () => void }> = ({ findings, onOpen }) => {
+const CustomerRow: React.FC<{ findings: Finding[]; active?: boolean; onOpen: () => void }> = ({ findings, active = false, onOpen }) => {
   const customer = findings[0];
   const late = findings.some(isOverdue);
   // The whole row is the target — the chevron button stays for keyboard and screen readers,
   // but nobody should have to aim at a 36px control to open a hồ sơ.
-  return <tr onClick={onOpen} className={`group cursor-pointer transition-colors ${late ? 'bg-risk-surface/40 hover:bg-risk-surface' : 'hover:bg-brand-50/60'}`}>
+  return <tr onClick={onOpen} data-list-row-active={active ? 'true' : undefined} aria-selected={active || undefined} className={`group cursor-pointer transition-colors ${active ? 'bg-brand-50 outline outline-2 -outline-offset-2 outline-brand-500' : late ? 'bg-risk-surface/40 hover:bg-risk-surface' : 'hover:bg-brand-50/60'}`}>
     <td className="relative px-4 py-3">
       {late && <span aria-hidden className="absolute inset-y-0 left-0 w-[3px] bg-risk-solid" />}
       <div className="font-bold text-slate-900">{customer.customerName}</div>

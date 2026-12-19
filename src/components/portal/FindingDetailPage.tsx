@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { RiskLevel, businessLineLabels, canManageEvidenceAtBranch, EvidenceObject, Finding, ApproverSelectionsDTO, MyWorkQueue, NextApprovalRecipients, riskLevelLabels, UserProfile, WorkspaceTargetCommandDTO, WorkspaceTargetType } from '../../../shared/contracts';
 import { api } from '../../services/api';
+import { showToast } from '../../services/toast-store';
 import { canDo } from '../../lib/finding-actions';
 import { slaStatusLabels, userRoleLabels, workflowActionLabels, workflowEventLabels, workflowStatusLabels } from '../../content/ui-copy';
 import { EvidenceViewer } from '../evidence/EvidenceViewer';
@@ -239,8 +240,20 @@ export const FindingDetailPage: React.FC<Props> = ({
   const toggleAcceptedWork = async () => {
     try {
       setBusy(true);
-      if (acceptedTarget) await api.releaseWork(acceptedTarget.id);
-      else await api.acceptWork(targetCommand('CUSTOMER'));
+      const command = targetCommand('CUSTOMER');
+      if (acceptedTarget) {
+        await api.releaseWork(acceptedTarget.id);
+        showToast({
+          message: `Đã bỏ tiếp nhận công việc của khách hàng ${finding.customerName}.`,
+          action: { label: 'Hoàn tác', run: async () => { await api.acceptWork(command); await onWorkspaceChanged(); } },
+        });
+      } else {
+        const created = await api.acceptWork(command);
+        showToast({
+          message: `Đã tiếp nhận công việc của khách hàng ${finding.customerName}.`,
+          action: { label: 'Hoàn tác', run: async () => { await api.releaseWork(created.id); await onWorkspaceChanged(); } },
+        });
+      }
       await onWorkspaceChanged();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Không thể cập nhật công việc đang làm.');
@@ -249,12 +262,40 @@ export const FindingDetailPage: React.FC<Props> = ({
     }
   };
 
+  const watchScopeText = (targetType: WorkspaceTargetType): string => {
+    // Tên cụm và tên chi nhánh đã mang sẵn chữ "Cụm", "Chi nhánh", nên không thêm tiền tố nữa.
+    if (targetType === 'CLUSTER') return finding.clusterName;
+    if (targetType === 'BRANCH') return finding.branchName;
+    return `khách hàng ${finding.customerName}`;
+  };
+
   const toggleWatchTarget = async (targetType: WorkspaceTargetType) => {
     try {
       setBusy(true);
       const existing = matchingWatchTarget(targetType);
-      if (existing) await api.unwatchTarget(existing.id);
-      else await api.watchTarget(targetCommand(targetType));
+      const command = targetCommand(targetType);
+      const scope = watchScopeText(targetType);
+      if (existing) {
+        await api.unwatchTarget(existing.id);
+        showToast({
+          message: `Đã bỏ theo dõi ${scope}.`,
+          action: {
+            label: 'Hoàn tác',
+            run: async () => {
+              const restored = await api.watchTarget(command);
+              // Mục đang ưu tiên giám sát phải về đúng như cũ, không chỉ là có theo dõi.
+              if (existing.isPriority) await api.setWatchPriority(restored.id, true);
+              await onWorkspaceChanged();
+            },
+          },
+        });
+      } else {
+        const created = await api.watchTarget(command);
+        showToast({
+          message: `Đang theo dõi ${scope}.`,
+          action: { label: 'Hoàn tác', run: async () => { await api.unwatchTarget(created.id); await onWorkspaceChanged(); } },
+        });
+      }
       setWatchMenuOpen(false);
       await onWorkspaceChanged();
     } catch (reason) {

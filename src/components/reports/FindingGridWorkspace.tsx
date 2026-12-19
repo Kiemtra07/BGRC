@@ -4,7 +4,9 @@ import { Finding, RiskLevel, UserProfile, riskLevelLabels } from '../../../share
 import { api } from '../../services/api';
 import { canDo } from '../../lib/finding-actions';
 import { workflowStatusLabels } from '../../content/ui-copy';
-import { discardLegacyGridDrafts, loadGridDrafts, saveGridDrafts } from '../../services/grid-drafts';
+import { useSyncedDrafts } from '../../hooks/useSyncedDrafts';
+import type { DraftSyncStatus } from '../../services/draft-sync';
+import { discardLegacyGridDrafts } from '../../services/grid-drafts';
 
 interface Props {
   findings: Finding[];
@@ -31,21 +33,24 @@ const riskTone: Record<RiskLevel, string> = {
  * the giải trình straight into the row and pushes selected rows through the approval chain without
  * opening each hồ sơ — the case-review screen stays for report types that require evidence.
  */
+/** Một câu cho biết nháp đã lên máy chủ chưa; chỉ hiện khi có nháp. */
+export function draftStatusText(status: DraftSyncStatus, pending: number): string {
+  if (status === 'unavailable') return 'Máy chủ chưa lưu được nháp. Nháp giữ trên máy này, tải lại trang vẫn còn.';
+  if (status === 'offline') return pending > 0 ? `Chưa gửi được ${pending} nháp lên máy chủ vì mất kết nối. Nháp giữ trên máy này và sẽ gửi khi có mạng.` : 'Mất kết nối tới máy chủ.';
+  if (status === 'saving') return 'Đang lưu nháp lên máy chủ.';
+  if (status === 'idle' && pending === 0) return 'Đang đối chiếu nháp với máy chủ.';
+  return pending > 0 ? 'Nháp sắp được lưu lên máy chủ.' : 'Nháp đã lưu trên máy chủ, mở lại ở máy khác vẫn thấy.';
+}
+
 export const FindingGridWorkspace: React.FC<Props> = ({ findings, currentUser, onOpenCase, onChanged }) => {
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  // Notes typed but not yet submitted. Kept in this tab and per account so a refresh does not discard typed work.
-  const [drafts, setDrafts] = useState<Record<string, string>>(() => {
-    discardLegacyGridDrafts(window.localStorage);
-    return loadGridDrafts(window.sessionStorage, currentUser.id);
-  });
+  // Giải trình đã gõ nhưng chưa gửi: giữ ở tab, đồng bộ lên máy chủ, nên F5 hay đóng trình duyệt cũng không mất.
+  const { drafts, status: draftStatus, pending: draftsPending, setDraft, clearDraft } = useSyncedDrafts(currentUser.id);
+  useEffect(() => { discardLegacyGridDrafts(window.localStorage); }, []);
   const [running, setRunning] = useState<BulkAction | null>(null);
   const [outcome, setOutcome] = useState<BulkOutcome | null>(null);
   const [reason, setReason] = useState('');
   const [decisionNumber, setDecisionNumber] = useState('');
-
-  useEffect(() => {
-    saveGridDrafts(window.sessionStorage, currentUser.id, drafts);
-  }, [drafts, currentUser.id]);
 
   const isBranchInput = currentUser.roles.includes('BRANCH_INPUT');
   const isBranchController = currentUser.roles.includes('BRANCH_CONTROLLER');
@@ -108,7 +113,7 @@ export const FindingGridWorkspace: React.FC<Props> = ({ findings, currentUser, o
           await api.internalReject(finding.id, { expectedVersion: finding.version, reason: reason.trim() });
         }
         succeeded += 1;
-        if (action === 'SUBMIT') setDrafts(current => { const next = { ...current }; delete next[finding.id]; return next; });
+        if (action === 'SUBMIT') clearDraft(finding.id);
       } catch (error) {
         failures.push({ label, reason: error instanceof Error ? error.message : 'Không rõ nguyên nhân.' });
       }
@@ -146,6 +151,8 @@ export const FindingGridWorkspace: React.FC<Props> = ({ findings, currentUser, o
       <label className="text-xs font-bold text-slate-600">Lý do chuyển trả / từ chối<input value={reason} onChange={event => setReason(event.target.value)} placeholder="Tối thiểu 5 ký tự" className="mt-1 min-h-10 w-full rounded-lg border border-rule px-3 text-xs" /></label>
       {isInternalApprover && <label className="text-xs font-bold text-slate-600">Số quyết định bỏ lỗi<input value={decisionNumber} onChange={event => setDecisionNumber(event.target.value)} placeholder="Ví dụ: 1234/QĐ-BIDV" className="mt-1 min-h-10 w-full rounded-lg border border-rule px-3 font-mono text-xs" /></label>}
     </div>}
+
+    {Object.keys(drafts).length > 0 && <p role="status" data-testid="draft-sync-status" className="text-xs text-slate-500">{draftStatusText(draftStatus, draftsPending)}</p>}
 
     {evidenceBoundCount > 0 && <p role="status" className="flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">
       <Paperclip className="mt-px h-3.5 w-3.5 shrink-0" />
@@ -188,7 +195,7 @@ export const FindingGridWorkspace: React.FC<Props> = ({ findings, currentUser, o
               <td className="px-3 py-2 align-top text-xs text-slate-600">{new Date(`${finding.deadlineDate}T00:00:00`).toLocaleDateString('vi-VN')}</td>
               <td className="px-3 py-2 align-top">
                 {editable
-                  ? <><textarea rows={2} value={note} onChange={event => setDrafts(current => ({ ...current, [finding.id]: event.target.value }))} placeholder="Nhập giải trình, tối thiểu 5 ký tự..." className="w-full rounded-lg border border-rule px-2 py-1.5 text-xs" aria-label={`Giải trình ${finding.cif} ${finding.errorCode}`} />{unsent && <span className="mt-0.5 block text-xs font-bold text-amber-700">Chưa gửi</span>}</>
+                  ? <><textarea rows={2} value={note} onChange={event => setDraft(finding.id, event.target.value)} placeholder="Nhập giải trình, tối thiểu 5 ký tự..." className="w-full rounded-lg border border-rule px-2 py-1.5 text-xs" aria-label={`Giải trình ${finding.cif} ${finding.errorCode}`} />{unsent && <span className="mt-0.5 block text-xs font-bold text-amber-700">Chưa gửi</span>}</>
                   : <span className="block text-xs text-slate-500">{locked ? 'Cần đính kèm tài liệu tại hồ sơ' : note || '—'}</span>}
               </td>
               <td className="px-3 py-2 align-top"><button type="button" aria-label={`Mở hồ sơ ${finding.cif}`} onClick={() => onOpenCase(finding)} className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-brand-600"><ChevronRight className="h-4 w-4" /></button></td>

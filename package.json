@@ -8,6 +8,7 @@
     "dev:web": "vite",
     "dev:api": "tsx watch server/src/app.ts",
     "dev:worker": "tsx watch server/src/worker/sla-worker.ts",
+    "local:online": "tsx server/src/gateway/cli.ts",
     "outbox:run": "tsx server/src/worker/outbox-runner.ts",
     "typecheck": "tsc -b && tsc -p tsconfig.server.json",
     "build": "npm run typecheck && npm run build:vercel-function && vite build",

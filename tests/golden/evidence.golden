@@ -1,0 +1,31 @@
+# Kịch bản vàng mở bằng chứng. Sinh bằng: UPDATE_GOLDEN=1 npm run test:golden. Không sửa tay.
+
+## H01 ai mở được bằng chứng
+Hồ sơ chi nhánh 428, Phòng QLKH 2; tệp PDF do BRANCH_INPUT tải lên.
+ADMIN                    -> 200
+SUPERVISOR               -> 200
+INTERNAL_APPROVER        -> 200
+INTERNAL_OFFICER         -> 200
+BRANCH_INPUT             -> 200
+BRANCH_CONTROLLER        -> 200
+BRANCH_CONTROLLER_OTHER  -> 200
+BRANCH_LEADER            -> 200
+BRANCH_LEADER_OTHER      -> 200
+VIEWER                   -> 200
+BRANCH_DUAL              -> 200
+OTHER_BRANCH_CONTROLLER  -> 404 FINDING_NOT_FOUND
+
+## H02 kiểu mở theo loại tệp
+Mỗi loại tệp: mã tải lên, rồi cách trình duyệt nhận tệp khi mở.
+chung-tu.pdf             200 application/pdf inline nosniff=true nguyên vẹn
+anh-chup.png             200 image/png inline nosniff=true nguyên vẹn
+bang-ke.xlsx             200 application/vnd.openxmlformats-officedocument.spreadsheetml.sheet attachment nosniff=true nguyên vẹn
+giai-trinh.docx          200 application/vnd.openxmlformats-officedocument.wordprocessingml.document attachment nosniff=true nguyên vẹn
+
+## H03 sau khi thu hồi và mã không có thật
+trước khi thu hồi, ADMIN -> 200
+BRANCH_INPUT thu hồi -> 204
+sau khi thu hồi, ADMIN             -> 404 EVIDENCE_NOT_FOUND
+sau khi thu hồi, BRANCH_INPUT      -> 404 EVIDENCE_NOT_FOUND
+sau khi thu hồi, INTERNAL_OFFICER  -> 404 EVIDENCE_NOT_FOUND
+mã không có thật,  ADMIN             -> 404 EVIDENCE_NOT_FOUND

@@ -190,6 +190,7 @@ export const QueueSearchPanel: React.FC<QueueSearchPanelProps> = ({
               và trả về 0 kết quả một cách khó hiểu. */}
           <input
             name="queue-keyword"
+            data-queue-search
             autoComplete="off"
             value={criteria.search}
             onChange={event => set('search', event.target.value)}

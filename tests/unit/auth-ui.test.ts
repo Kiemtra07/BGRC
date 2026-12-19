@@ -84,7 +84,10 @@ describe('authentication UI architecture', () => {
     expect(userManager).toContain("confirmAccountAdministration('nhập hàng loạt tài khoản và cấp quyền')");
     expect(userManager).toContain("confirmAccountAdministration('cập nhật tài khoản hoặc quyền')");
     expect(userManager).toContain("confirmAccountAdministration('xóa tài khoản')");
-    expect(userManager).toContain('await api.stepUp({ password });');
+    // Mật khẩu được hỏi trong hộp thoại riêng (ô ẩn, cho nhập lại khi sai), không còn qua window.prompt.
+    expect(userManager).toContain('useStepUp()');
+    expect(userManager).toContain('const confirmAccountAdministration = (action: string): Promise<boolean> => stepUp(action);');
+    expect(read('src/components/common/StepUpDialog.tsx')).toContain('await api.stepUp({ password,');
   });
 
   it('clears only the signed-out user\'s resumable import state after logout succeeds', () => {

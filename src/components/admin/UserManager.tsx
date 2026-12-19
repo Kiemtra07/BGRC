@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { useConfirm } from '../common/ConfirmDialog';
+import { useStepUp } from '../common/StepUpDialog';
 import {
   ArrowRightLeft,
   Building2,
@@ -29,6 +30,7 @@ import { api, ApiError } from '../../services/api';
 import { HandoverDialog } from './HandoverDialog';
 import { UserPasswordModal } from './UserPasswordModal';
 import { UserProfileEditModal } from './UserProfileEditModal';
+import { QrCode } from '../common/QrCode';
 
 interface Props {
   users: UserProfile[];
@@ -174,6 +176,7 @@ const UserCard: React.FC<UserCardProps> = ({ user, compact = false, onAuthentica
 
 export const UserManager: React.FC<Props> = ({ users, orgUnits, loading = false, onUserCreated, onUsersImported, onAuthenticatorChange, onAuthenticatorConfirm, onUserUpdated, onUserDeleted, onUserPasswordReset, onUserPasswordResetEmail }) => {
   const { confirm, dialog } = useConfirm();
+  const { stepUp, dialog: stepUpDialog } = useStepUp();
   const [directoryView, setDirectoryView] = useState<DirectoryView>('INTERNAL');
   // Card grouping is good for reading an org chart and bad for finding one person among
   // hundreds; the list is the opposite. Both read the same filtered set.
@@ -269,12 +272,7 @@ export const UserManager: React.FC<Props> = ({ users, orgUnits, loading = false,
     setSelectedDepartment('');
   };
 
-  const confirmAccountAdministration = async (action: string): Promise<boolean> => {
-    const password = window.prompt(`Nhập lại mật khẩu hiện tại để xác nhận ${action}`);
-    if (!password) return false;
-    await api.stepUp({ password });
-    return true;
-  };
+  const confirmAccountAdministration = (action: string): Promise<boolean> => stepUp(action);
 
   const handleCreateUser = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -381,9 +379,7 @@ export const UserManager: React.FC<Props> = ({ users, orgUnits, loading = false,
   const handleAuthenticatorChange = async (user: UserProfile, enabled: boolean) => {
     setUpdatingAuthenticatorId(user.id);
     try {
-      const password = window.prompt('Nhập lại mật khẩu hiện tại để xác nhận thay đổi Authenticator');
-      if (!password) return;
-      await api.stepUp({ password });
+      if (!await stepUp('thay đổi Authenticator')) return;
       const result = await onAuthenticatorChange(user.id, { enabled });
       if (result.setup) setAuthenticatorSetup({ userId: user.id, fullName: user.fullName, code: '', ...result.setup });
       setToastMessage(enabled ? `Đã tạo khóa Authenticator cho ${user.fullName}. Nhập mã 6 chữ số để xác nhận.` : `Đã tắt Authenticator cho ${user.fullName}.`);
@@ -399,9 +395,7 @@ export const UserManager: React.FC<Props> = ({ users, orgUnits, loading = false,
     if (!authenticatorSetup) return;
     setUpdatingAuthenticatorId(authenticatorSetup.userId);
     try {
-      const password = window.prompt('Nhập lại mật khẩu hiện tại để xác nhận thiết bị Authenticator');
-      if (!password) return;
-      await api.stepUp({ password });
+      if (!await stepUp('xác nhận thiết bị Authenticator')) return;
       await (onAuthenticatorConfirm ? onAuthenticatorConfirm(authenticatorSetup.userId, { code: authenticatorSetup.code }) : api.confirmUserAuthenticatorEnrollment(authenticatorSetup.userId, { code: authenticatorSetup.code }));
       setToastMessage(`Đã xác nhận Google Authenticator cho ${authenticatorSetup.fullName}.`);
       setAuthenticatorSetup(null);
@@ -465,9 +459,7 @@ export const UserManager: React.FC<Props> = ({ users, orgUnits, loading = false,
   const handlePasswordSubmit = async (user: UserProfile, data?: ResetUserPasswordDTO) => {
     setUpdatingUserId(user.id);
     try {
-      const password = window.prompt('Nhập lại mật khẩu hiện tại để xác nhận đặt lại mật khẩu');
-      if (!password) throw new Error('Đã hủy xác nhận đặt lại mật khẩu.');
-      await api.stepUp({ password });
+      if (!await stepUp('đặt lại mật khẩu')) throw new Error('Đã hủy xác nhận đặt lại mật khẩu.');
       const result = await onUserPasswordReset(user.id, data);
       setPasswordUser(null);
       if (result.temporaryPassword) setIssuedCredential({ fullName: user.fullName, username: user.username, password: result.temporaryPassword });
@@ -484,9 +476,7 @@ export const UserManager: React.FC<Props> = ({ users, orgUnits, loading = false,
   const handleSendResetEmail = async (user: UserProfile) => {
     setUpdatingUserId(user.id);
     try {
-      const password = window.prompt('Nhập lại mật khẩu hiện tại để xác nhận gửi email đặt lại mật khẩu');
-      if (!password) return;
-      await api.stepUp({ password });
+      if (!await stepUp('gửi email đặt lại mật khẩu')) return;
       await (onUserPasswordResetEmail ? onUserPasswordResetEmail(user.id) : api.sendUserPasswordResetEmail(user.id));
       setToastMessage(`Đã gửi email đặt lại mật khẩu tới ${user.email}.`);
       setTimeout(() => setToastMessage(null), 6000);
@@ -500,6 +490,7 @@ export const UserManager: React.FC<Props> = ({ users, orgUnits, loading = false,
   return (
     <div className="space-y-5" data-testid="admin-user-directory" aria-busy={Boolean(updatingUserId)}>
       {dialog}
+      {stepUpDialog}
       {toastMessage && (
         <div role="status" className="flex items-center justify-between rounded-xl bg-brand-500 p-4 text-xs font-semibold text-white shadow-lg">
           <div className="flex items-center gap-2"><Key className="h-4 w-4" /><span>{toastMessage}</span></div>
@@ -534,11 +525,14 @@ export const UserManager: React.FC<Props> = ({ users, orgUnits, loading = false,
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <p className="flex items-center gap-2 text-xs font-black text-info"><ShieldCheck className="h-4 w-4" />Xác nhận Google Authenticator cho {authenticatorSetup.fullName}</p>
-              <p className="mt-1 text-xs font-semibold text-info">Trong Google Authenticator, chọn nhập khóa thiết lập và dán khóa bên dưới. Sau đó gõ mã 6 chữ số đang hiện trong ứng dụng để xác nhận. Khóa chỉ hiện một lần.</p>
-              <dl className="mt-3 grid gap-2 sm:grid-cols-2">
+              <p className="mt-1 text-xs font-semibold text-info">Trong Google Authenticator, bấm dấu + rồi chọn Quét mã QR. Không quét được thì chọn nhập khóa thiết lập và dán khóa bên dưới. Sau đó gõ mã 6 chữ số đang hiện trong ứng dụng để xác nhận. Khóa chỉ hiện một lần.</p>
+              <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-start">
+              <QrCode value={authenticatorSetup.otpauthUri} label={`Mã QR thiết lập Authenticator cho ${authenticatorSetup.fullName}`} />
+              <dl className="grid min-w-0 flex-1 gap-2 sm:grid-cols-2">
                 <div className="rounded-lg border border-info-border bg-white p-2.5"><dt className="text-xs font-bold text-slate-500">Khóa thiết lập</dt><dd className="mt-1 select-all break-all font-mono text-sm font-bold text-slate-900">{authenticatorSetup.secret}</dd></div>
                 <div className="rounded-lg border border-info-border bg-white p-2.5"><dt className="text-xs font-bold text-slate-500">Đường dẫn thiết lập</dt><dd className="mt-1 select-all break-all font-mono text-xs font-semibold text-slate-900">{authenticatorSetup.otpauthUri}</dd></div>
               </dl>
+              </div>
               <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-end">
                 <label className="grid gap-1 text-xs font-bold text-slate-600">Mã 6 chữ số
                   <input value={authenticatorSetup.code} onChange={event => setAuthenticatorSetup(previous => previous ? { ...previous, code: event.target.value.replace(/\D/g, '').slice(0, 6) } : previous)} inputMode="numeric" autoComplete="one-time-code" className="w-40 rounded-lg border border-info-border bg-white px-3 py-2 font-mono text-sm font-bold tracking-[0.2em] text-slate-900" />

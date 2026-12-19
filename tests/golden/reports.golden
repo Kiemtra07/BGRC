@@ -1,0 +1,86 @@
+# Kịch bản vàng báo cáo. Sinh bằng: UPDATE_GOLDEN=1 npm run test:golden. Không sửa tay.
+
+## R01 phạm vi báo cáo theo tác nhân
+ADMIN                    200 khớp=4 chi nhánh: 635=2 102=1 428=1
+SUPERVISOR               200 khớp=4 chi nhánh: 635=2 102=1 428=1
+INTERNAL_APPROVER        200 khớp=4 chi nhánh: 635=2 102=1 428=1
+INTERNAL_OFFICER         200 khớp=4 chi nhánh: 635=2 102=1 428=1
+BRANCH_INPUT             200 khớp=1 chi nhánh: 428=1
+BRANCH_CONTROLLER        200 khớp=1 chi nhánh: 428=1
+BRANCH_CONTROLLER_OTHER  200 khớp=1 chi nhánh: 428=1
+BRANCH_LEADER            200 khớp=1 chi nhánh: 428=1
+BRANCH_LEADER_OTHER      200 khớp=1 chi nhánh: 428=1
+VIEWER                   200 khớp=1 chi nhánh: 428=1
+BRANCH_DUAL              200 khớp=1 chi nhánh: 428=1
+OTHER_BRANCH_CONTROLLER  200 khớp=2 chi nhánh: 635=2
+
+## R02 gộp nhóm, lọc, bảng chéo
+theo mã lỗi: khớp=4 tổng={"metric.customer_count":3,"metric.finding_count":4,"metric.exposure_sum":15800}
+  TD01.01 | TD01.01 | {"metric.customer_count":1,"metric.finding_count":1,"metric.exposure_sum":3500}
+  TD02.05 | TD02.05 | {"metric.customer_count":1,"metric.finding_count":1,"metric.exposure_sum":4200}
+  TD03.02 | TD03.02 | {"metric.customer_count":1,"metric.finding_count":1,"metric.exposure_sum":6000}
+  TD05.05 | TD05.05 | {"metric.customer_count":1,"metric.finding_count":1,"metric.exposure_sum":2100}
+lọc chi nhánh 635: khớp=2 TD01.01=1 TD05.05=1
+hai chi nhánh ghép HOẶC: khớp=3; ghép VÀ: khớp=0
+giới hạn 2 nhóm: 635=2 102=1
+bảng chéo chi nhánh x trạng thái, cột: PENDING,SUBMITTED_INTERNAL,SUBMITTED_BRANCH
+  635: {"PENDING":1,"SUBMITTED_INTERNAL":0,"SUBMITTED_BRANCH":1} tổng=2
+  102: {"PENDING":0,"SUBMITTED_INTERNAL":1,"SUBMITTED_BRANCH":0} tổng=1
+  428: {"PENDING":0,"SUBMITTED_INTERNAL":0,"SUBMITTED_BRANCH":1} tổng=1
+
+## R03 yêu cầu báo cáo sai
+trường nhóm không có thật                    422 VALIDATION_ERROR
+chỉ số không có thật                         422 VALIDATION_ERROR
+không có chỉ số nào                          422 VALIDATION_ERROR
+toán tử không hợp với kiểu trường            422 VALIDATION_ERROR
+điều kiện thiếu giá trị                      422 VALIDATION_ERROR
+khoảng ngày ngược                            422 VALIDATION_ERROR
+giới hạn nhóm quá lớn                        422 VALIDATION_ERROR
+cột bảng chéo mà không có nhóm (được nhận)   200
+thân yêu cầu rỗng (dùng mặc định)            200
+khách chưa đăng nhập 401
+
+## R04 tệp xuất báo cáo
+ADMIN         csv/design 200 text/csv Tong hop theo chi nhanh - <ngày>.csv dòng=4 đầu=""Chi nhánh","Mã lỗi""
+ADMIN         csv/detail 200 text/csv Tong hop theo chi nhanh - <ngày>.csv dòng=5 đầu=""CIF","Tên khách hàng","Mã lỗi","Giá trị ảnh hưởng""
+ADMIN         html/detail 200 text/html Tong hop theo chi nhanh - <ngày>.html có thẻ title=true
+ADMIN         xlsx/detail 200 application/vnd.openxmlformats-officedocument.spreadsheetml.sheet Tong hop theo chi nhanh - <ngày>.xlsx bắt đầu bằng PK=true
+BRANCH_INPUT  csv/design 200 text/csv Tong hop theo chi nhanh - <ngày>.csv dòng=2 đầu=""Chi nhánh","Mã lỗi""
+BRANCH_INPUT  csv/detail 200 text/csv Tong hop theo chi nhanh - <ngày>.csv dòng=2 đầu=""CIF","Tên khách hàng","Mã lỗi","Giá trị ảnh hưởng""
+BRANCH_INPUT  html/detail 200 text/html Tong hop theo chi nhanh - <ngày>.html có thẻ title=true
+BRANCH_INPUT  xlsx/detail 200 application/vnd.openxmlformats-officedocument.spreadsheetml.sheet Tong hop theo chi nhanh - <ngày>.xlsx bắt đầu bằng PK=true
+VIEWER        csv/design 200 text/csv Tong hop theo chi nhanh - <ngày>.csv dòng=2 đầu=""Chi nhánh","Mã lỗi""
+VIEWER        csv/detail 200 text/csv Tong hop theo chi nhanh - <ngày>.csv dòng=2 đầu=""CIF","Tên khách hàng","Mã lỗi","Giá trị ảnh hưởng""
+VIEWER        html/detail 200 text/html Tong hop theo chi nhanh - <ngày>.html có thẻ title=true
+VIEWER        xlsx/detail 200 application/vnd.openxmlformats-officedocument.spreadsheetml.sheet Tong hop theo chi nhanh - <ngày>.xlsx bắt đầu bằng PK=true
+--- yêu cầu xuất sai
+định dạng pdf 422; không có cột 422; cột là chỉ số 422
+
+## R06 dấu vết xuất báo cáo
+ADMIN         Xuất báo cáo CSV gồm 4 dòng trong phạm vi dữ liệu được cấp.
+ADMIN         Xuất báo cáo CSV gồm 4 dòng trong phạm vi dữ liệu được cấp.
+ADMIN         Xuất báo cáo HTML gồm 4 dòng trong phạm vi dữ liệu được cấp.
+ADMIN         Xuất báo cáo XLSX gồm 4 dòng trong phạm vi dữ liệu được cấp.
+BRANCH_INPUT  Xuất báo cáo CSV gồm 1 dòng trong phạm vi dữ liệu được cấp.
+BRANCH_INPUT  Xuất báo cáo CSV gồm 1 dòng trong phạm vi dữ liệu được cấp.
+BRANCH_INPUT  Xuất báo cáo HTML gồm 1 dòng trong phạm vi dữ liệu được cấp.
+BRANCH_INPUT  Xuất báo cáo XLSX gồm 1 dòng trong phạm vi dữ liệu được cấp.
+VIEWER        Xuất báo cáo CSV gồm 1 dòng trong phạm vi dữ liệu được cấp.
+VIEWER        Xuất báo cáo CSV gồm 1 dòng trong phạm vi dữ liệu được cấp.
+VIEWER        Xuất báo cáo HTML gồm 1 dòng trong phạm vi dữ liệu được cấp.
+VIEWER        Xuất báo cáo XLSX gồm 1 dòng trong phạm vi dữ liệu được cấp.
+tổng số dòng nhật ký xuất: 12
+
+## R05 tóm tắt và CSV theo tác nhân
+ADMIN                    tóm tắt 200 khách=3 lỗi=4 giá trị=15800; csv 200 dòng dữ liệu=4
+SUPERVISOR               tóm tắt 200 khách=3 lỗi=4 giá trị=15800; csv 200 dòng dữ liệu=4
+INTERNAL_APPROVER        tóm tắt 200 khách=3 lỗi=4 giá trị=15800; csv 200 dòng dữ liệu=4
+INTERNAL_OFFICER         tóm tắt 200 khách=3 lỗi=4 giá trị=15800; csv 200 dòng dữ liệu=4
+BRANCH_INPUT             tóm tắt 200 khách=1 lỗi=1 giá trị=4200; csv 200 dòng dữ liệu=1
+BRANCH_CONTROLLER        tóm tắt 200 khách=1 lỗi=1 giá trị=4200; csv 200 dòng dữ liệu=1
+BRANCH_CONTROLLER_OTHER  tóm tắt 200 khách=1 lỗi=1 giá trị=4200; csv 200 dòng dữ liệu=1
+BRANCH_LEADER            tóm tắt 200 khách=1 lỗi=1 giá trị=4200; csv 200 dòng dữ liệu=1
+BRANCH_LEADER_OTHER      tóm tắt 200 khách=1 lỗi=1 giá trị=4200; csv 200 dòng dữ liệu=1
+VIEWER                   tóm tắt 200 khách=1 lỗi=1 giá trị=4200; csv 200 dòng dữ liệu=1
+BRANCH_DUAL              tóm tắt 200 khách=1 lỗi=1 giá trị=4200; csv 200 dòng dữ liệu=1
+OTHER_BRANCH_CONTROLLER  tóm tắt 200 khách=1 lỗi=2 giá trị=5600; csv 200 dòng dữ liệu=2

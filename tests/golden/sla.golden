@@ -1,0 +1,79 @@
+# Kịch bản vàng SLA. Sinh bằng: UPDATE_GOLDEN=1 npm run test:golden. Không sửa tay.
+
+## S01 cộng ngày theo lịch thường
+2026-12-19 (T7): +0=2026-12-19 +1=2026-12-20 +3=2026-12-22 +7=2026-12-26 +30=2027-01-18
+2026-12-31 (T5): +0=2026-12-31 +1=2027-01-01 +3=2027-01-03 +7=2027-01-07 +30=2027-01-30
+2027-02-26 (T6): +0=2027-02-26 +1=2027-02-27 +3=2027-03-01 +7=2027-03-05 +30=2027-03-28
+2028-02-27 (CN): +0=2028-02-27 +1=2028-02-28 +3=2028-03-01 +7=2028-03-05 +30=2028-03-28
+2026-01-31 (T7): +0=2026-01-31 +1=2026-02-01 +3=2026-02-03 +7=2026-02-07 +30=2026-03-02
+
+## S02 cộng ngày làm việc
+2026-12-14 (T2): +0=2026-12-14(T2) +1=2026-12-15(T3) +2=2026-12-16(T4) +5=2026-12-21(T2) +10=2026-12-28(T2)
+2026-12-18 (T6): +0=2026-12-18(T6) +1=2026-12-21(T2) +2=2026-12-22(T3) +5=2026-12-25(T6) +10=2027-01-01(T6)
+2026-12-19 (T7): +0=2026-12-19(T7) +1=2026-12-21(T2) +2=2026-12-22(T3) +5=2026-12-25(T6) +10=2027-01-01(T6)
+2026-12-20 (CN): +0=2026-12-20(CN) +1=2026-12-21(T2) +2=2026-12-22(T3) +5=2026-12-25(T6) +10=2027-01-01(T6)
+2026-12-21 (T2): +0=2026-12-21(T2) +1=2026-12-22(T3) +2=2026-12-23(T4) +5=2026-12-28(T2) +10=2027-01-04(T2)
+
+## S03 ngày làm việc có ngày nghỉ
+2026-12-22 (T3): +1=2026-12-23(T4) +2=2026-12-28(T2) +3=2026-12-29(T3) +5=2026-12-31(T5)
+2026-12-23 (T4): +1=2026-12-28(T2) +2=2026-12-29(T3) +3=2026-12-30(T4) +5=2027-01-04(T2)
+2026-12-24 (T5): +1=2026-12-28(T2) +2=2026-12-29(T3) +3=2026-12-30(T4) +5=2027-01-04(T2)
+2026-12-30 (T4): +1=2026-12-31(T5) +2=2027-01-04(T2) +3=2027-01-05(T3) +5=2027-01-07(T5)
+2026-12-31 (T5): +1=2027-01-04(T2) +2=2027-01-05(T3) +3=2027-01-06(T4) +5=2027-01-08(T6)
+ngày nghỉ làm việc? 2026-12-24=false 2026-12-28=true 2026-12-26=false
+
+## S04 ngày còn lại theo lịch thường
+hạn 2026-12-10 so với 2026-12-19: -9
+hạn 2026-12-18 so với 2026-12-19: -1
+hạn 2026-12-19 so với 2026-12-19: 0
+hạn 2026-12-20 so với 2026-12-19: 1
+hạn 2026-12-22 so với 2026-12-19: 3
+hạn 2026-12-31 so với 2026-12-19: 12
+hạn 2027-01-19 so với 2026-12-19: 31
+
+## S05 ngày còn lại theo ngày làm việc
+hạn 2026-12-11 (T6) so với 2026-12-18 (T6): làm việc=-5 có ngày nghỉ=-5
+hạn 2026-12-17 (T5) so với 2026-12-18 (T6): làm việc=-1 có ngày nghỉ=-1
+hạn 2026-12-18 (T6) so với 2026-12-18 (T6): làm việc=0 có ngày nghỉ=0
+hạn 2026-12-19 (T7) so với 2026-12-18 (T6): làm việc=1 có ngày nghỉ=1
+hạn 2026-12-20 (CN) so với 2026-12-18 (T6): làm việc=1 có ngày nghỉ=1
+hạn 2026-12-21 (T2) so với 2026-12-18 (T6): làm việc=1 có ngày nghỉ=1
+hạn 2026-12-25 (T6) so với 2026-12-18 (T6): làm việc=5 có ngày nghỉ=4
+hạn 2026-12-26 (T7) so với 2026-12-18 (T6): làm việc=6 có ngày nghỉ=4
+hạn 2026-12-28 (T2) so với 2026-12-18 (T6): làm việc=6 có ngày nghỉ=4
+hạn 2026-12-11 (T6) so với 2026-12-19 (T7): làm việc=-6 có ngày nghỉ=-6
+hạn 2026-12-17 (T5) so với 2026-12-19 (T7): làm việc=-2 có ngày nghỉ=-2
+hạn 2026-12-18 (T6) so với 2026-12-19 (T7): làm việc=-1 có ngày nghỉ=-1
+hạn 2026-12-19 (T7) so với 2026-12-19 (T7): làm việc=1 có ngày nghỉ=1
+hạn 2026-12-20 (CN) so với 2026-12-19 (T7): làm việc=1 có ngày nghỉ=1
+hạn 2026-12-21 (T2) so với 2026-12-19 (T7): làm việc=1 có ngày nghỉ=1
+hạn 2026-12-25 (T6) so với 2026-12-19 (T7): làm việc=5 có ngày nghỉ=4
+hạn 2026-12-26 (T7) so với 2026-12-19 (T7): làm việc=6 có ngày nghỉ=4
+hạn 2026-12-28 (T2) so với 2026-12-19 (T7): làm việc=6 có ngày nghỉ=4
+
+## S06 phân loại SLA
+ngưỡng sắp đến hạn 0 ngày: -3:OVERDUE! -1:OVERDUE! +0:DUE_SOON +1:ON_TRACK +3:ON_TRACK +4:ON_TRACK +5:ON_TRACK +6:ON_TRACK
+ngưỡng sắp đến hạn 3 ngày: -3:OVERDUE! -1:OVERDUE! +0:DUE_SOON +1:DUE_SOON +3:DUE_SOON +4:ON_TRACK +5:ON_TRACK +6:ON_TRACK
+ngưỡng sắp đến hạn 5 ngày: -3:OVERDUE! -1:OVERDUE! +0:DUE_SOON +1:DUE_SOON +3:DUE_SOON +4:DUE_SOON +5:DUE_SOON +6:ON_TRACK
+
+## S07 trạng thái hồ sơ và SLA
+PENDING                  quá hạn: OVERDUE/-9/true  sắp đến hạn: DUE_SOON/2/false
+REJECTED                 quá hạn: OVERDUE/-9/true  sắp đến hạn: DUE_SOON/2/false
+SUBMITTED_BRANCH         quá hạn: OVERDUE/-9/true  sắp đến hạn: DUE_SOON/2/false
+SUBMITTED_BRANCH_LEADER  quá hạn: OVERDUE/-9/true  sắp đến hạn: DUE_SOON/2/false
+SUBMITTED_INTERNAL       quá hạn: OVERDUE/-9/true  sắp đến hạn: DUE_SOON/2/false
+WAIVED_RESOLVED          quá hạn: CLOSED/0/false  sắp đến hạn: CLOSED/0/false
+
+## S08 chạy đánh giá hằng ngày
+lần 1: {"updatedCount":3,"overdueCount":2,"dueSoonCount":1}
+sau lần 1: a:PENDING/OVERDUE/true b:PENDING/DUE_SOON/false c:PENDING/ON_TRACK/false d:PENDING/OVERDUE/true e:WAIVED_RESOLVED/CLOSED/false
+lần 2 (chạy lại, không đổi gì thêm): {"updatedCount":0,"overdueCount":2,"dueSoonCount":1}
+
+## S09 ngày không hợp lệ
+cộng ngày 2026-02-30: LOI INVALID_SLA_DATE: 2026-02-30
+cộng ngày 2026-13-01: LOI INVALID_SLA_DATE: 2026-13-01
+cộng ngày 19/12/2026: LOI INVALID_SLA_DATE: 19/12/2026
+cộng ngày có giờ 2026-12-19T08:00:00Z: LOI INVALID_SLA_DATE: 2026-12-19T08:00:00Z
+còn lại với hạn 2026-04-31: LOI INVALID_SLA_DATE: 2026-04-31
+năm nhuận 2028-02-29: 2028-03-01
+năm thường 2027-02-29: LOI INVALID_SLA_DATE: 2027-02-29
