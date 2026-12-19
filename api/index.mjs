@@ -1697,11 +1697,11 @@ function keyedArray(values) {
   }
   return result;
 }
-function mergeArrays(base, local, remote, path6) {
+function mergeArrays(base, local, remote, path7) {
   const baseByKey = keyedArray(base);
   const localByKey = keyedArray(local);
   const remoteByKey = keyedArray(remote);
-  if (!baseByKey || !localByKey || !remoteByKey) throw new StateMergeConflictError(path6);
+  if (!baseByKey || !localByKey || !remoteByKey) throw new StateMergeConflictError(path7);
   const orderedKeys = [
     ...remoteByKey.keys(),
     ...[...localByKey.keys()].filter((key) => !remoteByKey.has(key))
@@ -1712,13 +1712,13 @@ function mergeArrays(base, local, remote, path6) {
       baseByKey.get(key) ?? missing,
       localByKey.get(key) ?? missing,
       remoteByKey.get(key) ?? missing,
-      `${path6}[${key.replace(/^[^:]+:/, "")}]`
+      `${path7}[${key.replace(/^[^:]+:/, "")}]`
     );
     if (value !== missing) merged.push(value);
   }
   return merged;
 }
-function mergeObjects(base, local, remote, path6) {
+function mergeObjects(base, local, remote, path7) {
   const result = {};
   const keys = /* @__PURE__ */ new Set([...Object.keys(base), ...Object.keys(remote), ...Object.keys(local)]);
   for (const key of keys) {
@@ -1726,26 +1726,26 @@ function mergeObjects(base, local, remote, path6) {
       Object.prototype.hasOwnProperty.call(base, key) ? base[key] : missing,
       Object.prototype.hasOwnProperty.call(local, key) ? local[key] : missing,
       Object.prototype.hasOwnProperty.call(remote, key) ? remote[key] : missing,
-      path6 ? `${path6}.${key}` : key
+      path7 ? `${path7}.${key}` : key
     );
     if (merged !== missing) result[key] = merged;
   }
   return result;
 }
-function mergeValue(base, local, remote, path6) {
+function mergeValue(base, local, remote, path7) {
   if (equal(local, base)) return clone(remote);
   if (equal(remote, base)) return clone(local);
   if (equal(local, remote)) return clone(local);
   if (base === missing || local === missing || remote === missing) {
-    throw new StateMergeConflictError(path6);
+    throw new StateMergeConflictError(path7);
   }
   if (Array.isArray(base) && Array.isArray(local) && Array.isArray(remote)) {
-    return mergeArrays(base, local, remote, path6);
+    return mergeArrays(base, local, remote, path7);
   }
   if (isPlainObject(base) && isPlainObject(local) && isPlainObject(remote)) {
-    return mergeObjects(base, local, remote, path6);
+    return mergeObjects(base, local, remote, path7);
   }
-  throw new StateMergeConflictError(path6);
+  throw new StateMergeConflictError(path7);
 }
 function jsonSnapshot(value) {
   const serialized = JSON.stringify(value);
@@ -3978,6 +3978,142 @@ var init_auth_security_state = __esm({
   }
 });
 
+// server/src/repositories/user-drafts.ts
+import fs3 from "node:fs";
+import path4 from "node:path";
+function cutoff(now) {
+  return new Date(now.getTime() - DRAFT_LIMITS.retentionDays * 24 * 60 * 60 * 1e3).toISOString();
+}
+var DRAFT_SCOPES, DRAFT_LIMITS, UnavailableUserDraftStore, DraftStoreUnavailableError, FileUserDraftStore, PostgresUserDrafts;
+var init_user_drafts = __esm({
+  "server/src/repositories/user-drafts.ts"() {
+    "use strict";
+    init_postgres_transaction();
+    DRAFT_SCOPES = ["grid-explanations"];
+    DRAFT_LIMITS = {
+      /** Số nháp tối đa mỗi người dùng trong một nhóm. */
+      maxPerScope: 200,
+      maxKeyLength: 128,
+      maxTextLength: 8e3,
+      /** Nháp không ai sửa quá ngần này ngày thì bị dọn. */
+      retentionDays: 90
+    };
+    UnavailableUserDraftStore = class {
+      constructor(reason) {
+        this.reason = reason;
+      }
+      async list() {
+        throw new DraftStoreUnavailableError(this.reason);
+      }
+      async apply() {
+        throw new DraftStoreUnavailableError(this.reason);
+      }
+    };
+    DraftStoreUnavailableError = class extends Error {
+      constructor(message) {
+        super(message);
+        this.name = "DraftStoreUnavailableError";
+      }
+    };
+    FileUserDraftStore = class {
+      constructor(filePath) {
+        this.filePath = filePath;
+        if (filePath && fs3.existsSync(filePath)) {
+          try {
+            const parsed = JSON.parse(fs3.readFileSync(filePath, "utf8"));
+            if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) this.tree = parsed;
+          } catch {
+            this.tree = {};
+          }
+        }
+      }
+      tree = {};
+      queue = Promise.resolve();
+      async list(userId, scope) {
+        return structuredClone(this.tree[userId]?.[scope] ?? {});
+      }
+      apply(userId, scope, changes, now) {
+        const run = this.queue.then(async () => {
+          const mine = this.tree[userId] ??= {};
+          const drafts = mine[scope] ??= {};
+          const oldest = cutoff(now);
+          for (const [key, entry] of Object.entries(drafts)) if (entry.updatedAt < oldest) delete drafts[key];
+          for (const [key, change] of Object.entries(changes)) {
+            const existing = drafts[key];
+            if (change === null) {
+              delete drafts[key];
+              continue;
+            }
+            if (existing && existing.updatedAt > change.updatedAt) continue;
+            drafts[key] = { text: change.text, updatedAt: change.updatedAt };
+          }
+          const overflow = Object.entries(drafts).sort(([, a], [, b]) => b.updatedAt.localeCompare(a.updatedAt)).slice(DRAFT_LIMITS.maxPerScope);
+          for (const [key] of overflow) delete drafts[key];
+          if (Object.keys(drafts).length === 0) delete mine[scope];
+          if (Object.keys(mine).length === 0) delete this.tree[userId];
+          await this.flush();
+          return structuredClone(this.tree[userId]?.[scope] ?? {});
+        });
+        this.queue = run.then(() => void 0, () => void 0);
+        return run;
+      }
+      async flush() {
+        if (!this.filePath) return;
+        await fs3.promises.mkdir(path4.dirname(this.filePath), { recursive: true });
+        const temporary = `${this.filePath}.tmp`;
+        await fs3.promises.writeFile(temporary, JSON.stringify(this.tree), "utf8");
+        await fs3.promises.rename(temporary, this.filePath);
+      }
+    };
+    PostgresUserDrafts = class {
+      constructor(pool2) {
+        this.pool = pool2;
+      }
+      async list(userId, scope) {
+        return withBackendTransaction(this.pool, async (client) => this.read(client, userId, scope));
+      }
+      async apply(userId, scope, changes, now) {
+        return withBackendTransaction(this.pool, async (client) => {
+          await client.query("DELETE FROM user_drafts WHERE user_id = $1 AND updated_at < $2", [userId, cutoff(now)]);
+          for (const [key, change] of Object.entries(changes)) {
+            if (change === null) {
+              await client.query("DELETE FROM user_drafts WHERE user_id = $1 AND scope = $2 AND draft_key = $3", [userId, scope, key]);
+              continue;
+            }
+            await client.query(
+              `INSERT INTO user_drafts(user_id, scope, draft_key, body, updated_at)
+           VALUES ($1, $2, $3, $4, $5)
+           ON CONFLICT (user_id, scope, draft_key)
+           DO UPDATE SET body = EXCLUDED.body, updated_at = EXCLUDED.updated_at
+           WHERE user_drafts.updated_at <= EXCLUDED.updated_at`,
+              [userId, scope, key, change.text, change.updatedAt]
+            );
+          }
+          await client.query(
+            `DELETE FROM user_drafts
+          WHERE user_id = $1 AND scope = $2 AND draft_key IN (
+            SELECT draft_key FROM user_drafts WHERE user_id = $1 AND scope = $2 ORDER BY updated_at DESC OFFSET $3)`,
+            [userId, scope, DRAFT_LIMITS.maxPerScope]
+          );
+          return this.read(client, userId, scope);
+        });
+      }
+      async read(client, userId, scope) {
+        const result = await client.query(
+          "SELECT draft_key, body, updated_at FROM user_drafts WHERE user_id = $1 AND scope = $2 ORDER BY draft_key",
+          [userId, scope]
+        );
+        const drafts = {};
+        for (const row of result.rows) {
+          const updatedAt = row.updated_at instanceof Date ? row.updated_at.toISOString() : new Date(String(row.updated_at)).toISOString();
+          drafts[String(row.draft_key)] = { text: String(row.body), updatedAt };
+        }
+        return drafts;
+      }
+    };
+  }
+});
+
 // server/src/repositories/outbox.ts
 async function insertOutboxEvents(client, events) {
   for (const event of events) {
@@ -4591,8 +4727,8 @@ var init_runtime_request_lock = __esm({
 });
 
 // server/src/worker/sla-worker.ts
-import fs3 from "node:fs";
-import path4 from "node:path";
+import fs4 from "node:fs";
+import path5 from "node:path";
 function calendarDate(value) {
   if (value instanceof Date) return new Date(value.getFullYear(), value.getMonth(), value.getDate());
   const match = value.match(/^(\d{4})-(\d{2})-(\d{2})$/);
@@ -4654,9 +4790,9 @@ function slaDaysRemaining(deadlineDate, asOfDate, calendar) {
 function runSlaEvaluation(findings2, asOfDate = /* @__PURE__ */ new Date(), dueSoonDaysForFinding, calendarForFinding) {
   return slaWorker.runDailyEvaluation(findings2, asOfDate, dueSoonDaysForFinding, calendarForFinding);
 }
-function runStandaloneSlaEvaluation(filePath = process.env.LOCAL_STATE_FILE ?? path4.join(process.cwd(), "data", "local-state.json")) {
-  const resolvedPath = path4.resolve(filePath);
-  if (!fs3.existsSync(resolvedPath)) {
+function runStandaloneSlaEvaluation(filePath = process.env.LOCAL_STATE_FILE ?? path5.join(process.cwd(), "data", "local-state.json")) {
+  const resolvedPath = path5.resolve(filePath);
+  if (!fs4.existsSync(resolvedPath)) {
     console.warn(`[SLA Worker] Kh\xF4ng t\xECm th\u1EA5y local state t\u1EA1i ${resolvedPath}; kh\xF4ng t\u1EA1o state r\u1ED7ng.`);
     return { skipped: true, updatedCount: 0, overdueCount: 0, dueSoonCount: 0 };
   }
@@ -6186,8 +6322,8 @@ function createSupabaseAuthAdapter(options) {
   if (!url || !publishableKey) {
     throw new SupabaseAuthConfigurationError("Thi\u1EBFu SUPABASE_URL ho\u1EB7c SUPABASE_PUBLISHABLE_KEY.");
   }
-  async function request(path6, init, key, bearer) {
-    const response = await fetchImpl(`${url}${path6}`, {
+  async function request(path7, init, key, bearer) {
+    const response = await fetchImpl(`${url}${path7}`, {
       ...init,
       headers: {
         Accept: "application/json",
@@ -6448,7 +6584,7 @@ __export(app_exports, {
   startServer: () => startServer
 });
 import crypto9 from "node:crypto";
-import path5 from "node:path";
+import path6 from "node:path";
 import fastify from "fastify";
 import cors from "@fastify/cors";
 import multipart from "@fastify/multipart";
@@ -7980,10 +8116,10 @@ async function idempotencyContext(request, user, body) {
   if (key.length > 255) {
     throw new HttpProblem(422, "INVALID_IDEMPOTENCY_KEY", "Idempotency-Key kh\xF4ng h\u1EE3p l\u1EC7", "Idempotency-Key kh\xF4ng \u0111\u01B0\u1EE3c d\xE0i qu\xE1 255 k\xFD t\u1EF1.");
   }
-  const path6 = request.url.split("?")[0];
+  const path7 = request.url.split("?")[0];
   const cacheKey = `${user.id}:${request.method}:${request.url}:${key}`;
   const requestHash = crypto9.createHash("sha256").update(JSON.stringify(body)).digest("hex");
-  const claim = await idempotencyStore.claim(cacheKey, requestHash, { method: request.method, path: path6 });
+  const claim = await idempotencyStore.claim(cacheKey, requestHash, { method: request.method, path: path7 });
   if (claim.state === "CONFLICT") {
     throw new HttpProblem(409, "IDEMPOTENCY_CONFLICT", "Xung \u0111\u1ED9t Idempotency-Key", "Idempotency-Key \u0111\xE3 \u0111\u01B0\u1EE3c d\xF9ng v\u1EDBi n\u1ED9i dung y\xEAu c\u1EA7u kh\xE1c.");
   }
@@ -7995,11 +8131,11 @@ async function idempotencyContext(request, user, body) {
       cacheKey,
       requestHash,
       method: request.method,
-      path: path6,
+      path: path7,
       replay: structuredClone(claim.record.response)
     };
   }
-  const context = { cacheKey, requestHash, claimToken: claim.claimToken, method: request.method, path: path6, claimed: true };
+  const context = { cacheKey, requestHash, claimToken: claim.claimToken, method: request.method, path: path7, claimed: true };
   idempotencyRequests.set(request, context);
   return context;
 }
@@ -8058,6 +8194,23 @@ function requireCronAuthorization(request) {
   if (!authorized) {
     throw new HttpProblem(401, "CRON_AUTH_REQUIRED", "Kh\xF4ng th\u1EC3 x\xE1c th\u1EF1c cron", "Authorization Bearer kh\xF4ng h\u1EE3p l\u1EC7.");
   }
+}
+async function publicTableExists(poolLike, name) {
+  const client = await poolLike.connect();
+  try {
+    const result = await client.query("SELECT to_regclass($1) IS NOT NULL AS present", [`public.${name}`]);
+    return result.rows[0]?.present === true;
+  } catch {
+    return false;
+  } finally {
+    client.release();
+  }
+}
+function draftStoreUnavailable(error) {
+  if (error instanceof DraftStoreUnavailableError) {
+    throw new HttpProblem(503, "DRAFT_STORE_UNAVAILABLE", "Ch\u01B0a l\u01B0u nh\xE1p l\xEAn m\xE1y ch\u1EE7 \u0111\u01B0\u1EE3c", "M\xE1y ch\u1EE7 ch\u01B0a s\u1EB5n s\xE0ng l\u01B0u nh\xE1p. Nh\xE1p v\u1EABn \u0111\u01B0\u1EE3c gi\u1EEF tr\xEAn m\xE1y n\xE0y.");
+  }
+  throw error;
 }
 function requireCatalogManager(user) {
   if (!hasAppCapability(user.roles, "CONFIGURE_CATALOG")) requireRoles(user, [...catalogManagerRoles]);
@@ -9050,7 +9203,7 @@ async function startServer() {
     process.exit(1);
   }
 }
-var app, allowedOrigins, API_CONTENT_SECURITY_POLICY, requestStartedAt, requestMeasurements, REQUEST_MEASUREMENT_LIMIT, lastSuccessfulSlaRunAt, internalSlaPath, internalOutboxPath, isEvidenceScanCallbackPath, publicPaths, requestUsers, requestSessions, idempotencyRequests, authSessionStore, sessionBackend, supabaseAuthAdapter, unsafeHttpMethods, CSRF_COOKIE, CSRF_HEADER, CSRF_TOKEN_TTL_SECONDS, STEP_UP_TTL_MS, OIDC_STATE_COOKIE, OIDC_STATE_TTL_SECONDS, orgUnits, appUsers, localCredentialDirectory, seedUserDirectory, auditCampaigns, defaultSlaConfig, wholeNumberAtLeast, reportChannels, findings, workflowEvents, pendingWorkflowEvents, evidences, importBatches, stagingRows, pendingEvidenceUploads, slaExtensions, reportDefinitions, dashboardDefinitions, REPORT_EXPORT_MAX_ROWS, DEFAULT_REPORT_EXPORT_FIELDS, DEFAULT_REPORT_FILTER_FIELDS, DEFAULT_REPORT_METRICS, reportCatalogConfiguration, securitySettings, idempotencyRecords, findingFollows, workspaceAccepted, workspaceWatchTargets, reportChannelVersions, authSessions, authenticatorCredentials, googleDriveOAuthCredential, securityEvents, pendingSecurityEvents, SECURITY_EVENT_RETENTION, loginAttempts, usedTotpCounters, recoveryCodeSets, DEMO_SEED_ENABLED, DEMO_SEED_IDS, credentialDirectory, unknownUserPasswordHash, stateRepository, workflowEventLedger, securityEventLedger, postgresAuthSecurityState, postgresAuthSessions, usesSessionTable, postgresOutbox, findingRecords, findingsReadPath, usesPostgresIdempotency, idempotencyStore, hydratedState, repositoryHydrationBaseline, channelSlaBackfilled, STARTER_FORM_TEMPLATES, durableState, runtimeStateGate, runtimeRequestReleases, LOGIN_FAILURE_LIMIT, LOGIN_FAILURE_WINDOW_MS, LOGIN_LOCKOUT_MS, LOGIN_BURST_LIMIT, LOGIN_BURST_WINDOW_MS, loginBurstWindowStartedAt, loginBurstCount, mfaAttemptKey, reauthAttemptKey, TOTP_REPLAY_RETENTION_STEPS, reportFieldAccessors, workflowStatusLabels, slaStatusLabels, REDACTED_DIAGNOSTIC, catalogManagerRoles, HANDOVER_INELIGIBLE_MESSAGE, handoverStageLabels, PORT;
+var app, allowedOrigins, API_CONTENT_SECURITY_POLICY, requestStartedAt, requestMeasurements, REQUEST_MEASUREMENT_LIMIT, lastSuccessfulSlaRunAt, internalSlaPath, internalOutboxPath, isEvidenceScanCallbackPath, publicPaths, requestUsers, requestSessions, idempotencyRequests, authSessionStore, sessionBackend, supabaseAuthAdapter, unsafeHttpMethods, CSRF_COOKIE, CSRF_HEADER, CSRF_TOKEN_TTL_SECONDS, STEP_UP_TTL_MS, OIDC_STATE_COOKIE, OIDC_STATE_TTL_SECONDS, orgUnits, appUsers, localCredentialDirectory, seedUserDirectory, auditCampaigns, defaultSlaConfig, wholeNumberAtLeast, reportChannels, findings, workflowEvents, pendingWorkflowEvents, evidences, importBatches, stagingRows, pendingEvidenceUploads, slaExtensions, reportDefinitions, dashboardDefinitions, REPORT_EXPORT_MAX_ROWS, DEFAULT_REPORT_EXPORT_FIELDS, DEFAULT_REPORT_FILTER_FIELDS, DEFAULT_REPORT_METRICS, reportCatalogConfiguration, securitySettings, idempotencyRecords, findingFollows, workspaceAccepted, workspaceWatchTargets, reportChannelVersions, authSessions, authenticatorCredentials, googleDriveOAuthCredential, securityEvents, pendingSecurityEvents, SECURITY_EVENT_RETENTION, loginAttempts, usedTotpCounters, recoveryCodeSets, DEMO_SEED_ENABLED, DEMO_SEED_IDS, credentialDirectory, unknownUserPasswordHash, stateRepository, workflowEventLedger, securityEventLedger, postgresAuthSecurityState, postgresAuthSessions, usesSessionTable, postgresOutbox, findingRecords, findingsReadPath, usesPostgresIdempotency, idempotencyStore, hydratedState, repositoryHydrationBaseline, channelSlaBackfilled, STARTER_FORM_TEMPLATES, durableState, runtimeStateGate, runtimeRequestReleases, LOGIN_FAILURE_LIMIT, LOGIN_FAILURE_WINDOW_MS, LOGIN_LOCKOUT_MS, LOGIN_BURST_LIMIT, LOGIN_BURST_WINDOW_MS, loginBurstWindowStartedAt, loginBurstCount, mfaAttemptKey, reauthAttemptKey, TOTP_REPLAY_RETENTION_STEPS, reportFieldAccessors, workflowStatusLabels, slaStatusLabels, REDACTED_DIAGNOSTIC, userDraftStore, DraftScopeSchema, DraftChangesBodySchema, catalogManagerRoles, HANDOVER_INELIGIBLE_MESSAGE, handoverStageLabels, PORT;
 var init_app = __esm({
   async "server/src/app.ts"() {
     "use strict";
@@ -9067,6 +9220,7 @@ var init_app = __esm({
     init_security_event_ledger();
     init_finding_records();
     init_auth_security_state();
+    init_user_drafts();
     init_outbox();
     init_staged_import_background();
     init_evidence_scan_policy();
@@ -9138,7 +9292,7 @@ var init_app = __esm({
     app.register(multipart, { limits: { fileSize: 25 * 1024 * 1024 } });
     internalSlaPath = "/api/v1/internal/sla/run";
     internalOutboxPath = "/api/v1/internal/outbox/run";
-    isEvidenceScanCallbackPath = (path6) => /^\/api\/v1\/internal\/evidence-scans\/[^/]+\/complete$/.test(path6);
+    isEvidenceScanCallbackPath = (path7) => /^\/api\/v1\/internal\/evidence-scans\/[^/]+\/complete$/.test(path7);
     publicPaths = /* @__PURE__ */ new Set([
       "/api/v1/health",
       "/api/v1/ready",
@@ -9708,7 +9862,7 @@ var init_app = __esm({
       credentialDirectory = [];
     }
     stateRepository = createStateRepository({
-      filePath: process.env.LOCAL_STATE_FILE ?? path5.join(process.cwd(), "data", "local-state.json"),
+      filePath: process.env.LOCAL_STATE_FILE ?? path6.join(process.cwd(), "data", "local-state.json"),
       dataStoreMode: process.env.DATA_STORE_MODE,
       persistenceEnabled: process.env.NODE_ENV !== "test",
       snapshotId: process.env.STATE_SNAPSHOT_ID ?? (process.env.NODE_ENV === "test" ? `test-${process.pid}-${crypto9.randomUUID().slice(0, 8)}` : void 0)
@@ -10476,6 +10630,31 @@ var init_app = __esm({
     app.get("/api/v1/me", async (req) => {
       const user = getCurrentUser(req);
       return { user };
+    });
+    userDraftStore = stateRepository instanceof PostgresStateRepository ? await publicTableExists(pool, "user_drafts") ? new PostgresUserDrafts(pool) : new UnavailableUserDraftStore("Ch\u01B0a c\xF3 b\u1EA3ng user_drafts (migration 0133).") : new FileUserDraftStore(process.env.NODE_ENV === "test" ? void 0 : path6.join(process.cwd(), "data", "user-drafts.json"));
+    DraftScopeSchema = z14.enum(DRAFT_SCOPES);
+    DraftChangesBodySchema = z14.object({
+      drafts: z14.record(
+        z14.string().min(1).max(DRAFT_LIMITS.maxKeyLength).refine((key) => key !== "__proto__", "Kh\xF3a nh\xE1p kh\xF4ng h\u1EE3p l\u1EC7."),
+        z14.union([z14.null(), z14.object({ text: z14.string().max(DRAFT_LIMITS.maxTextLength), updatedAt: z14.string().datetime() })])
+      ).refine((value) => Object.keys(value).length <= DRAFT_LIMITS.maxPerScope, `M\u1ED7i l\u1EA7n g\u1EEDi t\u1ED1i \u0111a ${DRAFT_LIMITS.maxPerScope} nh\xE1p.`)
+    });
+    app.get("/api/v1/me/drafts/:scope", async (req) => {
+      const user = getCurrentUser(req);
+      const scope = DraftScopeSchema.parse(req.params.scope);
+      return { scope, drafts: await userDraftStore.list(user.id, scope).catch(draftStoreUnavailable) };
+    });
+    app.put("/api/v1/me/drafts/:scope", async (req) => {
+      const user = getCurrentUser(req);
+      const scope = DraftScopeSchema.parse(req.params.scope);
+      const body = DraftChangesBodySchema.parse(req.body);
+      const now = /* @__PURE__ */ new Date();
+      const latest = new Date(now.getTime() + 5 * 6e4).toISOString();
+      const changes = {};
+      for (const [key, change] of Object.entries(body.drafts)) {
+        changes[key] = change === null ? null : { text: change.text, updatedAt: change.updatedAt > latest ? now.toISOString() : change.updatedAt };
+      }
+      return { scope, drafts: await userDraftStore.apply(user.id, scope, changes, now).catch(draftStoreUnavailable) };
     });
     app.get("/api/v1/campaigns", async (req) => {
       const user = getCurrentUser(req);
