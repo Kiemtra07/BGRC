@@ -149,7 +149,7 @@ export const FormSchemaEditor: React.FC<Props> = ({ value, onChange }) => {
           // A block that places a field is useless before any field exists, but a greyed-out button
           // with no reason reads as a broken screen — so say what unlocks it.
           const needsField = (type === 'FIELD' || type === 'FIELD_GROUP') && value.fields.length === 0;
-          return <button key={type} type="button" disabled={needsField} title={needsField ? 'Thêm ít nhất một trường ở mục "Trường dữ liệu của form" bên dưới trước.' : undefined} onClick={() => addBlock(type)} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-rule px-3 py-2 text-left text-xs font-bold text-slate-700 hover:border-brand-500 hover:bg-brand-50 disabled:opacity-40"><Icon className="h-4 w-4 text-brand-600" />{blockLabels[type]}</button>;
+          return <button key={type} type="button" disabled={needsField} title={needsField ? 'Thêm ít nhất một trường ở mục "Trường dữ liệu của biểu mẫu" bên dưới trước.' : undefined} onClick={() => addBlock(type)} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-rule px-3 py-2 text-left text-xs font-bold text-slate-700 hover:border-brand-500 hover:bg-brand-50 disabled:opacity-40"><Icon className="h-4 w-4 text-brand-600" />{blockLabels[type]}</button>;
         })}
       </div>
       {value.fields.length === 0 && <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-2 text-xs font-semibold leading-relaxed text-amber-800">Chưa có trường nào nên khối "Trường nhập" và "Nhóm trường" đang tắt. Thêm trường ở mục "Trường dữ liệu của biểu mẫu" bên dưới để bật.</p>}

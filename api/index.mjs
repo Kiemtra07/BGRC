@@ -214,7 +214,7 @@ var init_auth = __esm({
       mfaPolicy: MfaPolicySchema
     });
     mfaPolicyLabels = {
-      DISABLED: "T\u1EAFt \u2014 kh\xF4ng y\xEAu c\u1EA7u m\xE3",
+      DISABLED: "T\u1EAFt, kh\xF4ng y\xEAu c\u1EA7u m\xE3",
       REQUIRED_INTERNAL: "B\u1EAFt bu\u1ED9c v\u1EDBi kh\u1ED1i n\u1ED9i b\u1ED9",
       REQUIRED_ALL: "B\u1EAFt bu\u1ED9c v\u1EDBi to\xE0n b\u1ED9 ng\u01B0\u1EDDi d\xF9ng"
     };

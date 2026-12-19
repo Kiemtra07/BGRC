@@ -59,6 +59,8 @@ export const FastDataIngestion: React.FC<FastDataIngestionProps> = ({
 }) => {
   const [activeMode, setActiveMode] = useState<'MULTI_EXCEL' | 'ZIP_BATCH' | 'CLIPBOARD' | 'DOCX' | 'PRESET_SAMPLE'>('MULTI_EXCEL');
   const [isProcessing, setIsProcessing] = useState(false);
+  const [notice, setNotice] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
+  const notify = (tone: 'ok' | 'error', text: string) => setNotice({ tone, text });
   const [uploadResults, setUploadResults] = useState<BatchUploadResult[]>([]);
   const [stagedCustomers, setStagedCustomers] = useState<CustomerRecord[]>([]);
   const [pastedText, setPastedText] = useState('');
@@ -128,7 +130,7 @@ export const FastDataIngestion: React.FC<FastDataIngestionProps> = ({
   // 3. Handle Clipboard Paste from Excel
   const handlePasteProcess = () => {
     if (!pastedText.trim()) {
-      alert('Vui lòng dán dữ liệu bảng copy từ Excel vào khung văn bản!');
+      notify('error', 'Dán các dòng đã sao chép từ Excel vào khung bên dưới.');
       return;
     }
 
@@ -183,7 +185,7 @@ export const FastDataIngestion: React.FC<FastDataIngestionProps> = ({
         });
       }
     } catch (error) {
-      alert(error instanceof Error ? error.message : 'Không thể đọc DOCX.');
+      notify('error', error instanceof Error ? error.message : 'Không thể đọc DOCX.');
     } finally {
       setIsProcessing(false);
     }
@@ -191,12 +193,12 @@ export const FastDataIngestion: React.FC<FastDataIngestionProps> = ({
 
   const createCampaignFromDocument = async () => {
     if (!campaignDraft || !channelId) {
-      alert('Hãy chọn Loại báo cáo trước khi tạo chuyên đề.');
+      notify('error', 'Chọn loại báo cáo trước khi tạo chuyên đề.');
       return;
     }
     const branchCodes = [...new Set(stagedCustomers.map(customer => customer.branchCode).filter(Boolean))];
     if (!branchCodes.length) {
-      alert('Tiểu biên bản chưa có mã chi nhánh hợp lệ.');
+      notify('error', 'Tiểu biên bản chưa có mã chi nhánh hợp lệ.');
       return;
     }
     try {
@@ -213,7 +215,7 @@ export const FastDataIngestion: React.FC<FastDataIngestionProps> = ({
       setCampaignDraft(null);
       setCampaignDraftSource(null);
     } catch (reason) {
-      alert(reason instanceof Error ? reason.message : 'Không thể tạo chuyên đề.');
+      notify('error', reason instanceof Error ? reason.message : 'Không thể tạo chuyên đề.');
     } finally {
       setIsProcessing(false);
     }
@@ -391,14 +393,14 @@ export const FastDataIngestion: React.FC<FastDataIngestionProps> = ({
           rememberStagedImport(null);
           setStagedCustomers([]);
           setUploadResults([]);
-          alert(`Đã hoàn tất lô ${checkpoint.committedFindingsCount ?? 0} mã lỗi. ${checkpoint.committedDuplicateCount ?? 0} dòng trùng đã được ghi nhận.`);
+          notify('ok', `Đã hoàn tất lô ${checkpoint.committedFindingsCount ?? 0} mã lỗi. ${checkpoint.committedDuplicateCount ?? 0} dòng trùng đã được ghi nhận.`);
           if (onClose) onClose();
         } else {
           rememberStagedImport(refreshed);
-          alert(`Đã lưu checkpoint: ${checkpoint.committedThisCheckpoint ?? 0} mã lỗi. Còn ${checkpoint.remainingRows} dòng hợp lệ để tiếp tục.`);
+          notify('ok', `Đã lưu ${checkpoint.committedThisCheckpoint ?? 0} mã lỗi. Còn ${checkpoint.remainingRows} dòng hợp lệ chưa lưu.`);
         }
       } catch (reason) {
-        alert(reason instanceof Error ? reason.message : 'Không thể tiếp tục checkpoint của lô dữ liệu.');
+        notify('error', reason instanceof Error ? reason.message : 'Không thể lưu tiếp lô dữ liệu.');
       } finally {
         setIsProcessing(false);
       }
@@ -406,11 +408,11 @@ export const FastDataIngestion: React.FC<FastDataIngestionProps> = ({
     }
     const customersWithErrors = stagedCustomers.filter(customer => customer.errors.length > 0);
     if (customersWithErrors.length === 0) {
-      alert('Không có khách hàng nào có mã sai sót hợp lệ để lưu vào hệ thống.');
+      notify('error', 'Không có khách hàng nào có mã sai sót hợp lệ để lưu.');
       return;
     }
     if (!targetSelected) {
-      alert('Cần chọn Chuyên đề trước khi lưu dữ liệu.');
+      notify('error', 'Chọn chuyên đề trước khi lưu dữ liệu.');
       return;
     }
     try {
@@ -454,17 +456,17 @@ export const FastDataIngestion: React.FC<FastDataIngestionProps> = ({
         const batch = await api.stageFindingImport({ sourceFileName, sourceType, rows }, crypto.randomUUID());
         const view = await api.getStagedFindingImport(batch.id);
         rememberStagedImport(view);
-        alert(`Đã lưu ${batch.totalRows} dòng vào staging. Kiểm tra lỗi theo dòng rồi xác nhận từng checkpoint ${STAGED_IMPORT_CHECKPOINT_SIZE} dòng.`);
+        notify('ok', `Đã nhận ${batch.totalRows} dòng. Xem lỗi từng dòng bên dưới, rồi lưu dần, mỗi lần tối đa ${STAGED_IMPORT_CHECKPOINT_SIZE} dòng.`);
         return;
       }
       const result = await api.importFindings({ sourceFileName, sourceType, atomic: true, rows });
       await onCommitNewCustomers(customersWithErrors);
-      alert(`Đã nhập ${result.customerCount} khách hàng, ${result.findingCount} mã lỗi; bỏ qua ${result.duplicateCount} dòng trùng.`);
+      notify('ok', `Đã nhập ${result.customerCount} khách hàng, ${result.findingCount} mã lỗi; bỏ qua ${result.duplicateCount} dòng trùng.`);
       setStagedCustomers([]);
       setUploadResults([]);
       if (onClose) onClose();
     } catch (reason) {
-      alert(reason instanceof Error ? reason.message : 'Không thể lưu lô dữ liệu.');
+      notify('error', reason instanceof Error ? reason.message : 'Không thể lưu lô dữ liệu.');
     } finally {
       setIsProcessing(false);
     }
@@ -480,11 +482,11 @@ export const FastDataIngestion: React.FC<FastDataIngestionProps> = ({
       );
       const refreshed = await api.getStagedFindingImport(stagedImport.batch.id);
       rememberStagedImport(refreshed);
-      alert(scheduled.remainingRows > 0
-        ? `Đã đưa ${scheduled.remainingRows} dòng vào worker nền theo checkpoint ${STAGED_IMPORT_CHECKPOINT_SIZE} dòng.`
-        : 'Lô dữ liệu đã hoàn tất.');
+      notify('ok', scheduled.remainingRows > 0
+        ? `Đã xếp ${scheduled.remainingRows} dòng vào hàng chờ xử lý nền, mỗi lượt ${STAGED_IMPORT_CHECKPOINT_SIZE} dòng.`
+        : 'Lô dữ liệu đã lưu xong.');
     } catch (reason) {
-      alert(reason instanceof Error ? reason.message : 'Không thể đưa lô dữ liệu vào worker nền.');
+      notify('error', reason instanceof Error ? reason.message : 'Không thể xếp lô dữ liệu vào hàng chờ xử lý nền.');
     } finally {
       setIsProcessing(false);
     }
@@ -495,6 +497,10 @@ export const FastDataIngestion: React.FC<FastDataIngestionProps> = ({
 
   return (
     <div className="bg-white rounded-2xl border border-rule shadow-panel overflow-hidden">
+      {notice && <div role={notice.tone === 'error' ? 'alert' : 'status'} className={`flex items-start justify-between gap-3 border-b px-4 py-3 text-sm font-semibold ${notice.tone === 'error' ? 'border-risk-border bg-risk-surface text-risk' : 'border-ok-border bg-ok-surface text-ok'}`}>
+        <span className="min-w-0">{notice.text}</span>
+        <button type="button" onClick={() => setNotice(null)} className="shrink-0 text-xs font-bold underline underline-offset-2">Đóng</button>
+      </div>}
 
       {/* Header. The gradient slab and its decorative sparkle chip added 96px of chrome above a
           screen whose whole job is two selects and a file picker. */}
@@ -540,7 +546,7 @@ export const FastDataIngestion: React.FC<FastDataIngestionProps> = ({
       </div>
 
       {campaignDraft && <section className="border-b border-amber-200 bg-amber-50 p-4" aria-label="Tạo chuyên đề từ tiểu biên bản">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><div><h3 className="text-sm font-black text-amber-950">Tạo chuyên đề từ tiểu biên bản</h3><p className="mt-1 text-xs text-amber-800">Chưa chọn chuyên đề. Hệ thống đã điền trước thông tin đọc được; kiểm tra rồi tạo để tiếp tục nhập.</p></div>{campaignDraftSource?.warnings.length ? <span className="text-xs font-bold text-amber-700">{campaignDraftSource.warnings.length} mục cần kiểm tra</span> : null}</div>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><div><h3 className="text-sm font-black text-amber-950">Tạo chuyên đề từ tiểu biên bản</h3><p className="mt-1 text-xs text-amber-800">Chưa chọn chuyên đề. Thông tin đọc được từ tệp đã điền sẵn; kiểm tra rồi bấm tạo để nhập tiếp.</p></div>{campaignDraftSource?.warnings.length ? <span className="text-xs font-bold text-amber-700">{campaignDraftSource.warnings.length} mục cần kiểm tra</span> : null}</div>
         <div className="grid gap-2 md:grid-cols-5">
           <input aria-label="Mã chuyên đề" value={campaignDraft.code} onChange={event => setCampaignDraft({ ...campaignDraft, code: event.target.value })} placeholder="Mã chuyên đề" className="input" />
           <input aria-label="Tên chuyên đề" value={campaignDraft.name} onChange={event => setCampaignDraft({ ...campaignDraft, name: event.target.value })} placeholder="Tên chuyên đề" className="input md:col-span-2" />
@@ -589,7 +595,8 @@ export const FastDataIngestion: React.FC<FastDataIngestionProps> = ({
           <span>Dán từ Excel</span>
         </button>
 
-        <button
+        {/* Dữ liệu mẫu chứa tên khách hàng giả: chỉ hiện khi chạy bản phát triển, không đưa lên bản triển khai. */}
+        {import.meta.env.DEV && <button
           onClick={() => setActiveMode('PRESET_SAMPLE')}
           className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl font-bold transition ${
             activeMode === 'PRESET_SAMPLE'
@@ -599,7 +606,7 @@ export const FastDataIngestion: React.FC<FastDataIngestionProps> = ({
         >
           <FolderOpen className="w-4 h-4 text-info" />
           <span>Dữ liệu mẫu</span>
-        </button>
+        </button>}
 
         <button
           onClick={() => setActiveMode('DOCX')}
@@ -631,7 +638,7 @@ export const FastDataIngestion: React.FC<FastDataIngestionProps> = ({
                 Chọn các tệp Excel
               </h3>
               <p className="text-xs text-slate-500 mt-1 max-w-md">
-                Có thể chọn nhiều file .xlsx cùng lúc.
+                Chọn được nhiều tệp .xlsx cùng lúc.
               </p>
               <span className="mt-4 px-4 py-2 bg-brand-500 group-hover:bg-brand-600 text-white font-bold text-xs rounded-xl shadow-brand transition">
                 Chọn tệp Excel
@@ -708,7 +715,7 @@ export const FastDataIngestion: React.FC<FastDataIngestionProps> = ({
         )}
 
         {/* MODE 5: PRESET SAMPLE LOADER */}
-        {activeMode === 'PRESET_SAMPLE' && (
+        {import.meta.env.DEV && activeMode === 'PRESET_SAMPLE' && (
           <div className="p-6 rounded-2xl bg-info-surface/60 border border-info-border flex items-center justify-between">
             <div className="flex items-center gap-4">
               <div className="p-3 rounded-xl bg-info text-white">
@@ -746,9 +753,9 @@ export const FastDataIngestion: React.FC<FastDataIngestionProps> = ({
           <section className="mt-6 rounded-xl border border-info-border bg-info-surface/40 p-4" aria-live="polite">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
-                <h3 className="text-sm font-black text-info">Lô lớn đang chờ xử lý</h3>
-                <p className="mt-1 text-xs text-info">{stagedImport.batch.fileName}: đã lưu {stagedImport.batch.committedFindingsCount ?? 0}/{stagedImport.batch.validRowsCount} dòng hợp lệ. Mỗi lần tiếp tục tối đa {STAGED_IMPORT_CHECKPOINT_SIZE} dòng.</p>
-                {stagedImport.batch.errorRowsCount > 0 && <p className="mt-1 text-xs font-bold text-amber-800">Có {stagedImport.batch.errorRowsCount} dòng lỗi. Nút bên phải chỉ lưu các dòng hợp lệ.</p>}
+                <h3 className="text-sm font-black text-info">Lô lớn chưa lưu hết</h3>
+                <p className="mt-1 text-xs text-info">{stagedImport.batch.fileName}: đã lưu {stagedImport.batch.committedFindingsCount ?? 0}/{stagedImport.batch.validRowsCount} dòng hợp lệ. Mỗi lần lưu tối đa {STAGED_IMPORT_CHECKPOINT_SIZE} dòng.</p>
+                {stagedImport.batch.errorRowsCount > 0 && <p className="mt-1 text-xs font-bold text-amber-800">Có {stagedImport.batch.errorRowsCount} dòng lỗi. Nút bên phải chỉ lưu các dòng hợp lệ, dòng lỗi bị bỏ lại.</p>}
               </div>
               <div className="flex flex-wrap gap-2">
                 {stagedImport.batch.errorRowsCount === 0 && stagedImport.batch.status !== 'COMMITTED' && !stagedImport.batch.backgroundProcessing && (
@@ -792,7 +799,7 @@ export const FastDataIngestion: React.FC<FastDataIngestionProps> = ({
                 className="inline-flex items-center gap-2 px-6 py-2.5 text-xs font-black text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl shadow-lg transition transform hover:scale-[1.02]"
               >
                 <CheckCircle2 className="w-4 h-4" />
-                {stagedImport ? 'Tiếp tục lô staging' : `Lưu hồ sơ (${customersWithErrorsInStage} khách hàng)`}
+                {stagedImport ? 'Lưu tiếp lô này' : `Lưu hồ sơ (${customersWithErrorsInStage} khách hàng)`}
               </button>
             </div>
 

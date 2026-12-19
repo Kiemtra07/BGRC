@@ -42,8 +42,8 @@ describe('UserProfileEditModal', () => {
       onSave: async () => undefined,
     }));
 
-    expect(html).toContain('Email Google Workspace để cấp quyền tệp đính kèm');
-    expect(html).toContain('Dùng để cấp quyền Google Drive; không thay đổi email đăng nhập.');
+    expect(html).toContain('Email Google Workspace (để cấp quyền Drive)');
+    expect(html).toContain('Chỉ dùng để cấp quyền Drive. Không đổi email đăng nhập.');
     expect(html).toContain('value="admin.hethong"');
   });
 

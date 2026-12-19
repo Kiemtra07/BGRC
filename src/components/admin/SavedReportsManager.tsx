@@ -37,7 +37,7 @@ export const SavedReportsManager: React.FC = () => {
       <div className="flex flex-wrap items-start justify-between gap-3 rounded-2xl border border-rule bg-white p-4 shadow-panel sm:p-5">
         <div>
           <h3 className="text-base font-bold text-slate-900">Báo cáo đã lưu</h3>
-          <p className="mt-1 text-xs text-slate-600">Chọn vai trò được xem để chia sẻ một báo cáo. Đánh dấu "báo cáo chuẩn" để nó hiện ở mục riêng "Báo cáo chuẩn" ở màn Báo cáo và người dùng không sửa hay xóa được.</p>
+          <p className="mt-1 text-xs text-slate-600">Chọn vai trò được xem để chia sẻ báo cáo. Báo cáo chuẩn hiện ở mục "Báo cáo chuẩn" của màn Báo cáo, người dùng không sửa hay xóa được.</p>
         </div>
         <button type="button" onClick={() => void load()} disabled={loading} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-rule px-3 text-xs font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-50"><RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />Tải lại</button>
       </div>

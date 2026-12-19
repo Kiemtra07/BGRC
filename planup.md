@@ -1,142 +1,343 @@
-# AuditBGS — PLANUP: Đánh giá đã / chưa triển khai
+# planup.md: Kế hoạch nâng cấp toàn diện AuditBGS
 
-> Ngày lập: 03/09/2026
-> Phạm vi: rà soát mã nguồn, git (nhánh `main` + `perf/scale-step-01-02`) và migration `0001…0123`.
-> Ký hiệu: ✅ đã triển khai · 🟡 đã code nhưng chưa bật/chưa gộp · 🔴 chưa triển khai.
+Ngày rà soát: 2026-12-19. Nhánh `main` tại `229dc7a`.
+Thay thế bản `planup.md` ngày 2026-09-03 (còn trong lịch sử git). `planupp.md`, `RA_SOAT_BAO_MAT_VA_TOI_UU.md` và `LUU_DO_BAN_GIAO_HO_SO.md` vẫn là tài liệu nền; file này không lặp lại những gì chúng đã chốt.
 
----
+## 0. Kết luận ngắn
 
-## 0. Tóm tắt nhanh
-
-Lõi nghiệp vụ và bảo mật đã hoàn chỉnh và nằm trên `main`. Mảng **mở rộng quy mô (nhiều tệp / nhiều KH / nhiều user)** đã có 2 bước lõi, được kiểm thử, gộp và push lên `main`; backfill đã hoàn tất và cờ SQL đã được bật/kiểm tra ở production. Việc còn lại chủ yếu là: kiểm thử scale ở quy mô thật, các cổng nghiệm thu production, và dọn dẹp kỹ thuật.
-
-| Nhóm | Trạng thái |
+| Câu hỏi | Trả lời |
 |---|---|
-| Quy trình nghiệp vụ + tuyến duyệt + dấu sao | ✅ trên main |
-| Xác thực (OIDC + nội bộ) | ✅ |
-| Nhập dữ liệu đa nguồn (nhiều tệp) | ✅ |
-| Minh chứng (Drive / local) | ✅ |
-| SLA, báo cáo, cấu hình admin | ✅ |
-| Bảo mật (RLS, ledger, read-through) | ✅ |
-| Scale: chống blob phình + đọc SQL theo phạm vi | ✅ code + test + backfill + production SQL path |
-| Bật scale ở production + backfill | ✅ production đã bật; staging/scope smoke còn pending |
-| Nghiệm thu production (backup/RLS/MFA) | 🔴 |
-| Dọn diff CRLF, merge/push nhánh scale | ✅ |
+| Logic nghiệp vụ ổn chưa? | Lõi ổn: vòng đời 6 trạng thái, tuyến 1/2/3 cấp, dấu sao, tách người nộp và người duyệt, `expectedVersion`, `Idempotency-Key`, CSRF, phiên đăng nhập trong bảng riêng. Typecheck sạch, 423/423 unit test đạt. Còn 3 chỗ yếu thật, nêu ở mục 2. |
+| Luồng xử lý ổn chưa? | Đúng về nghiệp vụ, chưa ổn về kiến trúc ghi. Mọi lệnh ghi vẫn đi qua trạng thái toàn cục trong bộ nhớ rồi ghi cả snapshot. Đo trước đây: 5 ms ở 9 hồ sơ, 450 ms ở 5.000, 1,9 giây ở 20.000. |
+| Giao diện dễ dùng hơn được không? | Được, và có việc rẻ mà hiệu quả cao. Phát hiện lớn nhất: hàng đợi "việc cần tôi xử lý" có sẵn từ API nhưng giao diện không hiển thị; màn hình đầu là trang rỗng bắt chọn chuyên đề rồi bấm Tìm kiếm; không có URL cho từng màn. |
+| Nâng chất lượng mã lên web hiện đại được không? | Được: `server/src/app.ts` dài 7.918 dòng với 110 route; `src/App.tsx` có 37 `useState`; chưa có linter, chưa có CI trên máy chủ; 9 lỗ hổng phụ thuộc (1 critical, 4 high). |
+| Chuyển sang Rust được không? | Được và đáng làm, nhưng theo thứ tự và không viết lại một lần. Giữ React cho giao diện. Rust làm lõi nghiệp vụ, kho dữ liệu, máy chủ và vỏ Tauri. Ngôn ngữ không sửa được lỗi ghi cả snapshot; phải sửa mô hình lưu trữ trước (Pha 2), nếu không Rust chỉ chép lại nút thắt cũ. |
+| Làm bản local bằng Tauri v2 được không? | Được. Kiến trúc đề xuất: một lõi Rust, hai vỏ (máy chủ axum và ứng dụng Tauri), cùng một bộ hợp đồng API. Ứng dụng local dùng SQLite mã hóa, không mở cổng mạng. Mục 5 và 6. |
 
----
+Chưa kiểm chứng trong phiên này, ghi rõ để khỏi hiểu nhầm:
 
-## 1. ĐÃ TRIỂN KHAI (✅)
+- Bộ test integration và contract, E2E Playwright.
+- Các màn hình sau đăng nhập. Không có mật khẩu nên mình chỉ đọc mã.
+- PostgreSQL thật, Drive thật, backup và restore.
+- Hiệu năng thật trên trình duyệt.
 
-### 1.1 Quy trình nghiệp vụ
-- Vòng đời phát hiện 6 trạng thái: Chờ chi nhánh khắc phục → Chờ kiểm soát chi nhánh → (Chờ lãnh đạo chi nhánh) → Chờ phê duyệt HT → Đã đóng lỗi; nhánh Chi nhánh cần bổ sung.
-- Luồng cấu hình theo loại báo cáo: một cấp / hai cấp / ba cấp (`ONE_TIER`/`TWO_TIER`/`THREE_TIER`).
-- **Tuyến duyệt tự suy** theo loại báo cáo + vai trò + chi nhánh; người xử lý không chọn tay người/tuyến.
-- **Dấu sao trường hợp đặc biệt** (`isSpecialCase`): chèn bắt buộc bước Lãnh đạo chi nhánh trước khi lên Hội sở; khóa sau khi gửi kiểm soát; tách bạch với "Ưu tiên giám sát" (ghim cá nhân).
-- Ý sai sót (sub-items): thêm ý, chấp nhận từng ý; điều kiện chuyển bước (đủ ý + minh chứng khả dụng; đóng lỗi cần số quyết định).
+## 1. Hiện trạng đo được
 
-### 1.2 Xác thực & phân quyền
-- Google OIDC (bản cloud) và tài khoản/mật khẩu nội bộ (`AUTH_MODE=credentials`, scrypt); bootstrap admin.
-- 8 vai trò với nhãn hiển thị; phạm vi dữ liệu theo nhóm nội bộ / cụm / chi nhánh / phòng.
-- RLS toàn bộ bảng public (migration `0090`), hardening Supabase (`0111`).
+| Hạng mục | Số liệu | Cách đo |
+|---|---|---|
+| Typecheck (`tsc -b` và server) | Sạch | Chạy lại hôm nay |
+| Unit test | 73 file, 423 test, đạt hết, 37,8 giây | Chạy lại hôm nay |
+| Mã nguồn TS/TSX | khoảng 14,3 nghìn dòng server, 13,2 nghìn dòng giao diện, 2,7 nghìn dòng hợp đồng chung, 13 nghìn dòng test | `wc -l` |
+| `server/src/app.ts` | 7.918 dòng, 110 route, 83 lần gọi `persistLocalState`, 24 chỗ `appUsers.find`, khoảng 30 biến `let` cấp module giữ trạng thái | `grep` |
+| `src/App.tsx` | 754 dòng, 37 `useState`, khoảng 20 callback quản trị viết thẳng trong JSX | đọc mã |
+| Lỗi nghiệp vụ | Ném chuỗi dạng `403: CODE - thông điệp` (25 chỗ), `problem.ts` tách lại bằng regex theo dấu gạch dài | đọc mã |
+| Phụ thuộc | 9 lỗ hổng: vite (critical, chỉ ảnh hưởng máy dev), fastify và fast-uri (high, chạy ở máy chủ), zod (high, cần nâng bản 4), source-map-js, vitest và vài gói phụ (moderate) | `npm audit` hôm nay |
+| Công cụ chất lượng | Không có ESLint, Prettier hay Biome; không có thư mục `.github` (kho ở GitHub nhưng chưa có workflow) | đọc `package.json` |
+| Test giao diện | 2 file render React; phần còn lại là test đọc chuỗi mã nguồn (`ui-architecture`, `ui-legibility`) và 6 kịch bản Playwright chạy tay | đọc `tests/` |
+| Gói tải lần đầu | `index` 335 KB, `react-vendor` 334 KB, `vendor` 325 KB (chưa nén) | `dist/` dựng ngày 21/11, có thể đã cũ |
+| Môi trường Rust trên máy này | `rustc 1.100.1`; toolchain mặc định là `windows-gnu`, Tauri cần `windows-msvc`; chưa tìm thấy Visual Studio Build Tools qua `vswhere` ở đường dẫn mặc định | `rustup show` |
 
-### 1.3 Nhập dữ liệu (nhiều tệp)
-- Nhiều tệp Excel `.xlsx/.xls/.csv` cùng lúc; ZIP; DOCX (bảng sai sót); dán từ Excel; biểu mẫu web; dữ liệu mẫu.
-- Vá nhận CSV phân tách bằng dấu chấm phẩy; ghi nhận nguồn nhập (provenance, migration `0100`).
-- Luồng chuẩn: staging → kiểm tra lỗi → lưu hồ sơ; idempotency theo lô.
+## 2. Logic và luồng xử lý
 
-### 1.4 Minh chứng
-- Upload resumable **thẳng lên Google Drive** (né giới hạn ~4,5MB của Vercel) hoặc lưu **đĩa nội bộ**; kiểm checksum/metadata; fail-closed khi Drive chưa sẵn sàng; gắn thư mục Drive theo chuyên đề.
+### 2.1 Giữ nguyên (đã tốt, đừng đụng)
 
-### 1.5 SLA & Báo cáo
-- Worker SLA đánh giá tự động (cron 08:30 cloud / worker nền on-prem); badge + KPI Quá hạn.
-- Báo cáo: bảng / bảng chéo / biểu đồ (cột/đường/tròn); mẫu lưu; dashboard; xuất CSV/XLSX/HTML; có giới hạn export.
+- Máy trạng thái hồ sơ và `nextStatusAfterForward` dùng chung cho các lệnh nộp, duyệt và màn chọn người nhận, nên hai nơi không thể lệch nhau.
+- Chặn tự duyệt, tuyến duyệt fail-closed khi thiếu người, giao lại có lý do và lịch sử.
+- Ghi sổ sự kiện nghiệp vụ và sự kiện an ninh; claim idempotency cùng giao dịch với snapshot; `finding_records` có `source_revision` chống ghi lùi.
+- Cách ly minh chứng, quét bất đồng bộ, thu hồi chuyển vào `_quarantine`.
+- Phiên đăng nhập là bảng riêng, hạn nhàn rỗi 30 phút, bộ đếm sai dùng chung nhiều instance.
 
-### 1.6 Cấu hình quản trị
-- Đơn vị (cơ cấu tổ chức), người dùng (+ import Excel theo lô), chuyên đề (+ bóc tách DOCX/PDF/Excel, kho Drive), loại báo cáo/form/luồng/SLA, trường báo cáo, nhật ký kiểm toán (xuất CSV, production không xóa).
+### 2.2 Vấn đề cần xử lý
 
-### 1.7 Bảo mật & độ tin cậy
-- Workflow event ledger (`0110`), security event ledger (`0120`), readiness trung thực (`/ready`).
-- **Sửa đọc stale trên serverless** (re-hydrate read-through, đã trên `main`).
+| Mã | Mức | Vấn đề | Bằng chứng | Hướng xử lý |
+|---|---|---|---|---|
+| N01 | Cao | Mọi lệnh ghi hồ sơ ghi lại cả snapshot (`structuredClone` và gộp ba chiều). Thời gian mỗi bước tăng tuyến tính theo số hồ sơ. Số đo 15/11 ở chế độ bộ nhớ: 450 ms ở 5.000 hồ sơ, 1,9 giây ở 20.000. | `durable-state-coordinator.ts`, `three-way-state-merge.ts`, ghi chú đo ngày 15/11 (cần đo lại, chưa phải số PostgreSQL) | Ghi theo từng hồ sơ trong một giao dịch (gói G6 của `planupp.md`). Đây là điều kiện tiên quyết của việc chuyển Rust. |
+| N02 | Cao | Trạng thái nằm trong các biến `let` cấp module của `app.ts` (hồ sơ, người dùng, minh chứng, phiên, sổ sự kiện...). Trên serverless phải nạp lại và gộp ở mỗi yêu cầu. Khó suy luận, khó test cô lập, khó chạy nhiều instance. | `app.ts` dòng 533 đến 1431 | Tách thành lớp kho (repository) có giao diện rõ; mỗi use case nhận kho qua tham số, không đọc biến toàn cục. |
+| N03 | Trung bình | Quy tắc "ai được làm gì với hồ sơ này" bị tính ở hai nơi: máy chủ (`validateTransition`) và giao diện (`FindingGridWorkspace` tự lọc theo vai trò và trạng thái). Đổi luật ở một nơi dễ làm nơi kia sai. | `FindingGridWorkspace.tsx:61` | Máy chủ trả `allowedActions` cho từng hồ sơ; giao diện chỉ hiển thị. |
+| N04 | Trung bình | Lỗi nghiệp vụ là chuỗi `"403: CODE - ..."` được tách bằng regex. Đổi một ký tự trong thông điệp có thể làm mất mã lỗi. | `problem.ts:30` | Kiểu lỗi có cấu trúc (mã, trạng thái HTTP, tham số, thông điệp tiếng Việt tách khỏi mã). |
+| N05 | Trung bình | `app.ts` 7.918 dòng gom xác thực, hồ sơ, workflow, minh chứng, báo cáo, quản trị, nhập liệu. Mỗi bản vá bảo mật phải đọc cả file. | đo ở mục 1 | Tách theo module (mục 4, Pha 2) kèm test hợp đồng trước khi tách. |
+| N06 | Trung bình | Thông báo chỉ đi qua webhook; trong ứng dụng không có trung tâm thông báo. Cron Vercel gói Hobby chạy SLA và outbox mỗi ngày một lần, nên nhắc hạn không theo giờ. | `vercel.json`, `planupp.md` F07 | Thêm hộp thư trong ứng dụng đọc từ outbox; chốt nơi chạy worker theo SLO (Cloud Run job, hoặc máy chủ Rust ở Pha R4). |
+| N07 | Trung bình | Bàn giao và vắng mặt mới xong Pha 0 (chặn khóa người còn việc, bàn giao hàng loạt). Chưa có ủy quyền theo thời hạn, gán người phụ trách, leo thang, biên nhận bàn giao. Theo ghi chú 15/11, đổi vai trò, phòng hoặc cụm của người đang giữ hồ sơ chưa bị chặn (cần kiểm lại). | `LUU_DO_BAN_GIAO_HO_SO.md` | Làm Pha 1 đến 3 của tài liệu đó sau khi có hộp thư việc (U01, U02). |
+| N08 | Cao | Phụ thuộc có lỗ hổng: fastify và fast-uri (high) nằm trên đường chạy máy chủ. | `npm audit` | `npm audit fix` cho các bản không phá vỡ; nâng zod 3 lên 4 làm việc riêng với test hợp đồng. |
+| N09 | Trung bình | Không có CI trên máy chủ, không có linter. `npm run ci` chỉ chạy khi nhớ chạy. | không có `.github` | Mục 4, Pha 0. |
+| N10 | Cao (cổng phát hành) | Các cổng G1 đến G8 của `planupp.md` còn mở: PostgreSQL thật nhiều instance, RLS bằng role runtime, restore thử, scanner thật. Test xanh hiện chủ yếu dùng bộ nhớ và `FakePool`. | `planupp.md` mục 4 | Giữ là điều kiện phát hành; làm trong Pha 2. |
 
----
+## 3. Giao diện và trải nghiệm
 
-## 2. MẢNG MỞ RỘNG QUY MÔ — đã triển khai lõi, còn bước tiếp theo
+Đánh giá từ mã nguồn và màn hình đăng nhập (đã xem trên trình duyệt). Chưa xem các màn sau đăng nhập.
 
-Nhánh `perf/scale-step-01-02` đã được fast-forward vào `main` và push lên `origin/main`:
+| Mã | Mức | Vấn đề | Bằng chứng | Đề xuất |
+|---|---|---|---|---|
+| U01 | Cao | API trả `workQueue.actionable` (việc cần tôi xử lý) nhưng giao diện chỉ lưu vào state, không bao giờ vẽ ra. Người duyệt không có nơi nào liệt kê việc đang chờ mình. | `grep actionable src`: chỉ `App.tsx:63` và `:342` | Trang chủ theo vai trò: "Việc cần tôi xử lý" với số đếm, sắp theo hạn, một chạm mở hồ sơ. |
+| U02 | Cao | Màn hình đầu là trạng thái rỗng "Chưa tải danh sách khách hàng, chọn chuyên đề rồi bấm Tìm kiếm". Mỗi lần vào đều phải chọn lại. | `App.tsx:602` | Vào là thấy hộp thư việc (U01); tìm kiếm là chế độ phụ. Lưu bộ lọc yêu thích theo tài khoản. |
+| U03 | Cao | Không có URL cho từng màn (không có `pushState` hay router). F5 mất vị trí, nút Back thoát khỏi ứng dụng, không gửi được liên kết một hồ sơ, thông báo không dẫn thẳng tới hồ sơ. | `grep pushState\|location src`: rỗng | Router có URL cho: danh sách, hồ sơ, báo cáo, từng trang quản trị. Liên kết sâu trong thông báo. |
+| U04 | Trung bình | Hộp thoại gốc của trình duyệt (`window.confirm`, `alert`) ở ít nhất 10 chỗ, gồm xóa tài khoản, xóa đơn vị, xóa tệp Drive. Có một `alert("Đang tải xuống...")` giả ở `GoogleDriveViewerModal` không tải gì. | `grep` | Một thành phần xác nhận thống nhất (nêu rõ hậu quả, gõ lại tên khi xóa vĩnh viễn, hoàn tác khi có thể). Kiểm tra `GoogleDriveViewerModal` còn dùng không; nếu không thì xóa. |
+| U05 | Trung bình | Lọc trạng thái là 8 chip cuộn ngang, ai cũng thấy đủ 8 dù vai trò chỉ liên quan 1 đến 2. | `App.tsx:610` | Tab theo vai trò: "Cần tôi xử lý", "Tôi đã gửi", "Quá hạn", "Tất cả"; chip chi tiết chuyển vào menu lọc. |
+| U06 | Trung bình | Phản hồi sau thao tác dựa vào băng thông báo và `alert`. Không có toast, không có hoàn tác, không có trạng thái "đã lưu". | đọc mã | Toast có hoàn tác 10 giây cho thao tác không nguy hiểm; trạng thái lưu rõ ở biểu mẫu dài. |
+| U07 | Trung bình | Hồ sơ lớn: danh sách gộp theo khách hàng, tải thêm theo trang. Chưa có ảo hóa dòng; 20.000 hồ sơ sẽ nặng. | `FINDINGS_PAGE_SIZE = 100`, nối trang | TanStack Table cộng Virtual, phím tắt (j/k, Enter, /), chọn nhiều dòng để thao tác hàng loạt. |
+| U08 | Thấp | Ô đổi mật khẩu viết thẳng trong `App.tsx`; thanh trên cùng có hai nút biểu tượng, không có menu người dùng, không có trung tâm thông báo. | `App.tsx:521` | Menu người dùng (hồ sơ, đổi mật khẩu, thiết bị đăng nhập, đăng xuất) và chuông thông báo. |
+| U09 | Thấp | Trang quản trị 402 KB trong một gói; 20 callback truyền từng lớp qua `App.tsx`. | `dist/`, `App.tsx:546` | Mỗi trang quản trị tự gọi dữ liệu qua TanStack Query, `App.tsx` chỉ còn khung. |
+| U10 | Thấp | Chưa có kiểm tra tự động về khả năng truy cập (axe) và không có ngân sách kích thước gói. | không có trong CI | Thêm vào Pha 0. |
 
-- **Chống snapshot phình** (`9a4a85c`): tách các nguồn tích tụ (idempotency, security event…) ra bảng riêng thay vì để trong blob JSON. Lý do đo được: 20.000 hồ sơ, 500 user × 10 ghi/ngày → sau 30 ngày blob 268MB, ~10,2 giây mỗi lượt ghi. Có migration `0120`/`0122` hỗ trợ.
-- **Đọc danh sách hồ sơ bằng SQL theo phạm vi** (`298954a`): đẩy phạm vi + bộ lọc xuống `WHERE` thay vì nạp toàn bộ ~200 đơn vị vào RAM. `scope-predicate.ts` là **một nguồn sự thật** cho cả JS (`matchesScopeClauses` = `hasFindingAccess`) và SQL (`renderScopeSql`); test vi phân **1.296 tổ hợp** phạm vi × hồ sơ. Migration `0121` (cột phạm vi + index).
-- **Trạng thái:** đường đọc SQL **sau cờ `FINDINGS_READ_PATH`** đã bật ở production sau khi backfill và đối chiếu hash. Typecheck và test PASS; staging/authenticated scope smoke và theo dõi hiệu năng quy mô thật còn pending.
+Điểm đã tốt: chữ nhỏ nhất 13 px, vùng bấm cao tối thiểu 44 px, `aria-*` khá đầy đủ (300 thuộc tính), danh sách chuyển sang thẻ dưới 1280 px, đăng nhập vừa một màn hình điện thoại.
 
-Cần làm để đưa vào dùng: xem mục 3.1.
+Nguyên tắc cho đợt UX: không đổi bộ nhận diện (teal `#006b68`) và không thêm trang trí; mọi thay đổi phải rút ngắn một thao tác có thật. Chấp nhận khi: người duyệt đi từ đăng nhập đến duyệt hồ sơ đầu tiên không quá 2 lần bấm; F5 giữ nguyên vị trí; không còn `window.confirm`.
 
----
+### Công nghệ giao diện đề xuất (giữ React, bỏ nợ)
 
-## 3. CHƯA TRIỂN KHAI / CÒN LẠI (🔴)
+| Việc | Chọn | Lý do |
+|---|---|---|
+| Định tuyến | TanStack Router (hoặc React Router 7) | URL có kiểu, tải dữ liệu theo tuyến, giữ được trạng thái lọc trong URL. |
+| Dữ liệu từ máy chủ | TanStack Query | Thay 37 `useState` và các hàm `refresh...` tay; có bộ nhớ đệm, thử lại, cập nhật lạc quan, hủy yêu cầu. |
+| Biểu mẫu | React Hook Form với zod | Dùng lại schema trong `shared/contracts`. |
+| Thành phần nền | Radix primitives (Dialog, Popover, Tabs, Toast) trên Tailwind hiện có | Hộp thoại, focus trap, bàn phím đúng chuẩn mà không tự viết lại. |
+| Bảng lớn | TanStack Table và TanStack Virtual | Mục U07. |
+| Công cụ | Biome (hoặc ESLint cộng Prettier), Playwright cộng axe, React Testing Library | Mục N09, U10. |
+| Nâng cấp | React 18 lên 19, Vite lên bản vá an toàn, Tailwind 3 giữ nguyên đến khi cần | Tailwind 4 không mang lại gì cho mục tiêu này, để sau. |
 
-### 3.1 Hoàn tất & kích hoạt mảng scale (ưu tiên cao)
-- [x] **Dọn diff CRLF** cho các file đã chạm; Git index giữ LF, working tree Windows giữ CRLF, không còn diff line-ending rác.
-- [x] Chạy **full `npm run ci`** trên máy: migration dry-run, typecheck, 53 unit file/309 test, 21 integration file/127 test, 3 contract test và Vite build đều đạt.
-- [x] **Gộp `perf/scale-step-01-02` vào `main`** và **push** lên origin; scale ở `298954a`, guard/backfill ở `7919974`, bundle/test isolation ở `9cc5479`.
-- [x] Thêm backfill `finding_records`, dry-run và startup **fail-closed** theo ID/content hash; thêm runbook rollout.
-- [x] Chạy migration `0120/0121/0122` trên database production; preflight xác nhận đủ bảng nền và `security_event_ledger` có 45 dòng. Backfill `finding_records` hoàn tất: `21 source / 21 target / 21 matching hash / 0 mismatch`; migration `0123` đã nới `error_title` thành `TEXT` để giữ nguyên lỗi dài.
-- [x] **Bật `FINDINGS_READ_PATH=sql`** trên Vercel Production, deploy và kiểm tra startup guard/health + endpoint findings có auth. Deployment cuối `dpl_8Vd5dXv7o9fjBbgupg8AzzCE88bt`; health `UP`, protected findings trả `401`. Đối chiếu staging và authenticated scope smoke vẫn pending.
-- [ ] Tiếp các bước scale sau (03+): phân trang/đếm bằng SQL, tối ưu index theo truy vấn thực, cân nhắc tách thêm entity nóng khỏi blob.
+## 4. Lộ trình tổng thể
 
-### 3.2 Nghiệm thu production
-- [ ] Kiểm **backup/restore thật** trên Supabase (không chỉ đồng bộ Sheets).
-- [ ] Kiểm **RLS theo từng vai trò** trên project production bằng token thật.
-- [ ] Bật **MFA/leaked-password protection** cho Auth; cân nhắc **2FA cho admin**.
-- [ ] Kiểm **Vercel Cron** thực chạy endpoint SLA; xác nhận biến môi trường đủ.
+```mermaid
+flowchart LR
+    P0[Pha 0 Nền: CI, lint, lỗ hổng] --> P1[Pha 1 UX nhanh]
+    P0 --> P2[Pha 2 Lõi dữ liệu và hợp đồng]
+    P2 --> P3[Pha 3 Đặc tả và bộ kiểm chứng tương đương]
+    P3 --> R0[R0 Môi trường và spike Rust]
+    R0 --> R1[R1 Lõi miền Rust]
+    R1 --> R2[R2 Kho SQLite và use case]
+    R2 --> R3[R3 Vỏ Tauri v2: bản local]
+    R3 --> G{Cổng quyết định}
+    G --> R4[R4 Máy chủ Rust thay Node]
+    G --> R5[R5 Đồng bộ, tùy chọn]
+```
 
-### 3.3 Triển khai on-prem nội bộ đầy đủ
-- [ ] Guard production hiện ép OIDC + Google Drive; cần **hồ sơ profile on-prem chính thức** (credentials + storage local + Postgres nội bộ) để guard không chặn nhầm.
-- [ ] Kịch bản chạy dịch vụ (pm2/Windows Service) + reverse proxy nội bộ + sao lưu đĩa storage.
+Pha 1 và Pha 2 chạy song song được nếu do hai người làm và không đụng cùng file. Các pha R chỉ bắt đầu sau Pha 3.
 
-### 3.4 Chất lượng & dọn nợ
-- [ ] Dọn phần **mã chết frontend** thuộc prototype cũ (nếu còn) — PLANUPDATE cũ nêu ~40%.
-- [ ] Đồng bộ **tài liệu**: hiện có nhiều bản (sổ tay người dùng, vận hành, lưu đồ, .drawio) song song — cần chốt một bộ chuẩn.
-- [ ] Hỗ trợ **.doc** (nhị phân cũ) nếu cần — hiện mới nhận `.docx`.
+Ước lượng dưới đây cho một lập trình viên toàn thời gian. Chỉ dùng để lập lịch, chưa phải cam kết.
 
-### 3.5 Vận hành nâng cao
-- [ ] **Load test** ở quy mô mục tiêu (vài chục nghìn hồ sơ, hàng trăm user đồng thời) sau khi bật SQL path.
-- [ ] **Rate limiting**, security headers (CSP/HSTS), monitoring/alerting cho hành vi đặc quyền và đăng nhập bất thường.
-- [ ] Cân nhắc **pentest độc lập** cho luồng thanh toán/phân quyền trước khi mở rộng.
+| Pha | Thời gian |
+|---|---|
+| Pha 0 | 1 tuần |
+| Pha 1 | 2 đến 3 tuần |
+| Pha 2 | 4 đến 6 tuần |
+| Pha 3 | 2 tuần |
+| R0 | 1 tuần |
+| R1 | 4 tuần |
+| R2 | 4 tuần |
+| R3 | 3 đến 4 tuần |
+| R4 | 6 đến 8 tuần, nếu qua cổng quyết định |
 
----
+### Pha 0: Nền (1 tuần)
 
-## 4. Rủi ro cần lưu ý
-- Nếu `finding_records` lệch snapshot → startup guard phải fail-closed để tránh danh sách thiếu hoặc stale. Hiện production đã đối chiếu `21/21`, `0 mismatch` tại thời điểm rollout.
-- SQL path đã bật nhưng chưa có authenticated scope comparison trên staging/production và chưa có load test ở quy mô mục tiêu; rủi ro hiệu năng thực tế vẫn chưa được nghiệm thu.
-- Diff CRLF chưa dọn có thể che lấp thay đổi thật trong lần commit sau.
+1. Thêm `.github/workflows/ci.yml` chạy `npm run ci`, `security:audit`, kiểm `api/index.mjs` trùng bản dựng lại, ngân sách kích thước gói.
+2. Thêm Biome hoặc ESLint cộng Prettier; bật dần theo thư mục, không sửa hàng loạt trong một commit.
+3. `npm audit fix` cho các bản không phá vỡ (fastify, fast-uri, vite, vitest); chạy lại `npm run ci`. Nâng zod 4 để riêng một nhánh.
+4. Đo lại baseline: `npm run perf:baseline` cộng đo từng bước workflow ở 0, 5.000, 20.000 hồ sơ, lưu kết quả vào `docs/`.
+5. Thêm Playwright cộng axe cho đăng nhập, danh sách, hồ sơ. Dùng tài khoản thử nghiệm từ `npm run users:seed-test`, không dùng tài khoản thật.
 
-## 5. Đề xuất thứ tự làm tiếp
-1. Bổ sung staging revision và smoke authenticated theo scope; theo dõi health/readiness sau rollout.
-2. Nghiệm thu production (backup/restore, RLS theo role, MFA, cron, load test).
-3. Bước scale kế tiếp (phân trang/đếm SQL) và monitoring.
-4. Dọn mã chết + chốt bộ tài liệu chuẩn.
+Chấp nhận: PR nào cũng chạy CI; 0 lỗ hổng high trở lên ở phần chạy máy chủ.
 
-> Ghi chú: file này là ảnh chụp trạng thái tại 03/09/2026; cập nhật lại sau mỗi mốc ở mục 5.
+### Pha 1: UX nhanh trên nền hiện tại (2 đến 3 tuần)
 
----
+Làm theo thứ tự (mã U01 đến U10 ở mục 3):
 
-## 6. Cập nhật thực thi ngày 03/09/2026
+1. Máy chủ trả `allowedActions` cho hồ sơ (N03), kèm test hợp đồng; giao diện bỏ phần tự tính quyền.
+2. Trang chủ "Việc của tôi" (U01, U02) dùng `workQueue.actionable`.
+3. Router có URL và liên kết sâu (U03); đưa bộ lọc vào query string.
+4. Thành phần xác nhận và toast thay `window.confirm`/`alert` (U04, U06).
+5. Tab theo vai trò (U05), menu người dùng và chuông thông báo (U08; chuông đọc từ outbox, làm cùng N06).
+6. Bảng ảo hóa và thao tác hàng loạt (U07).
+7. Tách `App.tsx`: TanStack Query cho dữ liệu, mỗi trang quản trị tự tải (U09).
 
-- ✅ `npm run ci` chạy trên nhánh scale và sau phần bổ sung: 20 migration dry-run, typecheck, 53
-  unit file/309 test, 21 integration file/127 test, 3 contract test và Vite build đều đạt.
-- ✅ Fast-forward `perf/scale-step-01-02` vào `main`; các commit `298954a`, `7919974` và `9cc5479`
-  đã push thành công lên `origin/main`.
-- ✅ `npm test` được chỉnh chạy unit/integration/contract theo tiến trình cô lập; chạy lại đạt tổng 439/439
-  test. `npm run build` cũng đạt typecheck + bundle Vercel + Vite build.
-- ✅ Bổ sung `db/backfill-finding-records.ts` cùng hai script dry-run/apply; startup khi
-  `FINDINGS_READ_PATH=sql` nay fail-closed nếu ID/content hash của `finding_records` thiếu, thừa hoặc
-  lệch snapshot. Runbook chuẩn nằm tại `docs/SCALE_ROLLOUT_RUNBOOK.md`.
-- ✅ Migration `0120/0121/0122` đã được chạy trên database production qua SQL Editor; `security_event_ledger`
-  đã có 45 dòng.
-- ✅ Đã backfill `finding_records` production: **21/21 bản ghi**, **21 hash khớp**, **0 mismatch**; bổ sung
-  migration `0123` cho `error_title TEXT`.
-- ✅ Đã bật `FINDINGS_READ_PATH=sql` trên production; deployment cuối `dpl_8Vd5dXv7o9fjBbgupg8AzzCE88bt`
-  healthy, `/api/v1/health` `UP`, `/api/v1/findings` unauthenticated `401`. `/api/v1/ready` vẫn `DEGRADED`
-  theo đúng readiness gate của ứng dụng; staging revision và authenticated scope comparison vẫn pending.
-- 🔴 Backup/restore thật, RLS token thật, MFA/leaked-password protection, cron thực chạy và load test
-  vẫn chưa có bằng chứng trong phiên này.
+### Pha 2: Lõi dữ liệu và hợp đồng (4 đến 6 tuần)
+
+Đây là pha quyết định chất lượng của mọi thứ phía sau, kể cả Rust.
+
+1. Test đặc trưng trước khi đụng mã: bộ kịch bản workflow (nộp, duyệt, trả, dấu sao, 1/2/3 cấp, đa vai trò) chạy trên API thật, ghi lại đầu ra làm "vàng". Mục tiêu tối thiểu 150 kịch bản.
+2. Tách `app.ts` thành module: `auth`, `findings`, `workflow`, `evidence`, `reports`, `admin`, `import`, `internal`. Mỗi module có route mỏng, use case, kho. Không còn biến `let` toàn cục (N02, N05).
+3. Kiểu lỗi có cấu trúc (N04); giữ nguyên mã lỗi bên ngoài để giao diện và test cũ không vỡ.
+4. Ghi theo từng hồ sơ: `finding_records` thành nguồn ghi cho lệnh workflow (expand, backfill, đối chiếu, cutover như G6). Đo mục tiêu: một bước workflow p95 không quá 100 ms ở 20.000 hồ sơ trên PostgreSQL thật (đề xuất, chốt lại theo baseline Pha 0).
+5. Xuất OpenAPI 3.1 từ schema zod (`zod-to-openapi` hoặc tương đương) làm hợp đồng chính thức; sinh client TS từ đó. Hợp đồng này là thứ Rust phải khớp.
+6. Hoàn tất các cổng G1 đến G3 và G8 của `planupp.md` trên PostgreSQL thật (role runtime, hai instance, restore thử).
+
+Chấp nhận: 0 biến trạng thái toàn cục cấp module; OpenAPI có đủ 110 route; test kịch bản đạt trên PostgreSQL thật; số đo hiệu năng mới được lưu.
+
+### Pha 3: Đặc tả cho việc chuyển Rust (2 tuần)
+
+1. Viết đặc tả máy trạng thái, tuyến duyệt, phạm vi dữ liệu (scope), tính SLA và ngày làm việc thành tài liệu ngắn kèm bảng quyết định; mỗi dòng trỏ tới kịch bản vàng.
+2. Định nghĩa `trait Store` (giao diện kho) theo đúng các use case của Pha 2, nêu rõ ranh giới giao dịch.
+3. Chốt phạm vi "bản local" (mục 7, quyết định D1 đến D3).
+4. Khóa dữ liệu mẫu: bộ cơ sở dữ liệu mẫu ẩn danh 1.000 và 20.000 hồ sơ để test hiệu năng và so sánh kết quả.
+
+## 5. Kiến trúc đích: một lõi, hai vỏ
+
+```mermaid
+flowchart TB
+    subgraph web[web: React, giữ nguyên]
+        UI[Giao diện] --> TR{ApiTransport}
+        TR --> HT[HttpTransport: cookie và CSRF]
+        TR --> IT[TauriTransport: invoke]
+    end
+    HT --> SRV[crate server: axum, tower]
+    IT --> DSK[crate desktop: Tauri v2]
+    SRV --> APP[crate app: use case, giao dịch, idempotency, sổ sự kiện, outbox]
+    DSK --> APP
+    APP --> CORE[crate core: miền thuần, không IO]
+    APP --> STORE[crate store: trait Store]
+    STORE --> PG[(PostgreSQL qua sqlx)]
+    STORE --> SQ[(SQLite mã hóa)]
+    APP --> IO[crate files: xlsx, docx, csv, zip, minh chứng]
+```
+
+### Bố cục workspace Rust
+
+| Crate | Vai trò | Quy tắc |
+|---|---|---|
+| `contracts` | Kiểu dữ liệu vào ra (DTO), mã lỗi, nhãn tiếng Việt | Sinh kiểu TypeScript từ đây hoặc từ OpenAPI; không viết tay hai nơi. |
+| `core` | Máy trạng thái hồ sơ, giải tuyến duyệt, vị từ phạm vi, tính SLA, kiểm hợp lệ | Thuần, đồng bộ, không IO, không đồng hồ ẩn (nhận giờ qua tham số). `#![forbid(unsafe_code)]`. |
+| `store` | `trait Store` và hai bản cài: SQLite (máy local), PostgreSQL (máy chủ) | Không ORM. SQL viết tay, kiểm tra lúc biên dịch với sqlx cho PostgreSQL; hai bộ migration riêng, kiểm chéo bằng test. |
+| `app` | Các use case: mỗi lệnh là một giao dịch gồm kiểm phiên bản, ghi hồ sơ, ghi sổ sự kiện, ghi kết quả idempotency, ghi outbox | Không biết HTTP hay Tauri. |
+| `files` | Đọc và ghi Excel, DOCX, CSV, ZIP; kho minh chứng | Đọc không giải nén toàn bộ (chặn zip bomb); fuzz bằng `cargo-fuzz`. |
+| `server` | axum, tower, OpenAPI bằng `utoipa`, xác thực, CSRF, giới hạn tốc độ | Vỏ mỏng. |
+| `desktop` (`src-tauri`) | Tauri v2, cửa sổ, hộp thoại tệp, cập nhật, sao lưu | Vỏ mỏng, quyền tối thiểu. |
+
+### Điểm thiết kế quan trọng
+
+- Kiểu dữ liệu làm cho trạng thái sai không biểu diễn được: `enum Status`, ID bọc kiểu riêng (`FindingId`, `UserId`), `Result<_, DomainError>` với `thiserror`. Chuyển trạng thái viết dưới dạng hàm trả trạng thái mới, thử bằng `proptest` (ví dụ: không có chuỗi lệnh nào đưa hồ sơ đã đóng về trạng thái mở).
+- Giao thức giữa giao diện và lõi trong bản Tauri: không mở cổng mạng. Lệnh `api_request(method, path, body)` đưa yêu cầu vào chính `axum::Router` bằng `tower::ServiceExt::oneshot` trong tiến trình. Một lớp định tuyến, một hợp đồng, cùng middleware xác thực và kiểm tra dữ liệu; không phải viết lại 110 route thành 110 lệnh IPC. Tệp lớn (minh chứng) đi bằng `tauri::ipc::Response` dạng byte thô hoặc giao thức URI tùy biến, không đi qua JSON. Đây là giả thuyết cần spike S1 trước khi chốt.
+- Giao diện chỉ khác nhau ở một lớp `ApiTransport`. Pha 1 nên tách sẵn lớp này khỏi `src/services/api.ts` ngay từ bây giờ.
+- Bảo mật bản local gồm các lớp sau.
+  - SQLite mã hóa bằng SQLCipher. Khóa lưu trong kho thông tin xác thực của hệ điều hành (DPAPI qua crate `keyring`).
+  - Mật khẩu băm argon2id. Hash scrypt cũ vẫn xác minh được và được băm lại khi đăng nhập.
+  - TOTP bằng `totp-rs`.
+  - Sổ sự kiện nối chuỗi băm để phát hiện sửa tay.
+  - CSP chặt trong webview. Bảng quyền (capabilities) của Tauri chỉ cấp đúng những lệnh cần dùng.
+  - Ký số bộ cài và bộ cập nhật.
+- Bản local không chạy được trên máy không có WebView2 (Windows 10 cũ): bộ cài nhúng bộ tải WebView2.
+
+### Mức "xịn" của Rust phải đạt (cổng chất lượng, kiểm tự động trong CI)
+
+| Hạng mục | Công cụ | Ngưỡng |
+|---|---|---|
+| Biên dịch sạch | `cargo clippy --all-targets -- -D warnings` (nhóm `pedantic` chọn lọc), `cargo fmt --check` | 0 cảnh báo |
+| Không `unsafe` | `#![forbid(unsafe_code)]` trong `core`, `app`, `files` | bắt buộc |
+| Phụ thuộc | `cargo deny` (giấy phép, nguồn, lỗ hổng) cộng `cargo audit` | 0 lỗ hổng high |
+| Test | `cargo nextest`, `proptest` cho máy trạng thái và phạm vi, `insta` cho đầu ra báo cáo | độ phủ dòng `core` từ 90% (đo bằng `cargo llvm-cov`) |
+| Tương đương với bản TS | Chạy cùng bộ kịch bản vàng (Pha 2) trên cả hai, so sánh JSON đầu ra | 100% kịch bản khớp, khác biệt cố ý phải ghi vào danh sách có duyệt |
+| Fuzz | `cargo-fuzz` cho đọc xlsx, docx, zip, csv | 1 giờ không lỗi mỗi lần phát hành |
+| Hiệu năng | `criterion` cho bước workflow, xuất 10.000 dòng, nhập 5.000 dòng | không chậm hơn 80% bản TS trên cùng dữ liệu; mục tiêu bước workflow ở 20.000 hồ sơ dưới 50 ms (mục tiêu, chưa đo) |
+| Quan sát | `tracing` cộng `X-Request-Id`, cùng tên chỉ số với bản hiện tại | giữ nguyên bảng điều khiển |
+
+## 6. Các pha Rust và bản local Tauri v2
+
+### R0: Môi trường và spike (1 tuần)
+
+Môi trường: cài Visual Studio Build Tools (workload C++ Desktop), đặt toolchain mặc định thành `stable-x86_64-pc-windows-msvc`, cài `tauri-cli`, kiểm WebView2. Hiện máy mặc định `windows-gnu`, Tauri cần MSVC.
+
+Bốn spike, mỗi spike có kết luận bằng văn bản trước khi viết mã thật:
+
+| Spike | Câu hỏi | Chấp nhận |
+|---|---|---|
+| S1 | `oneshot` vào axum Router qua lệnh Tauri: độ trễ, tải lên và tải xuống tệp 50 MB, hủy yêu cầu | p95 dưới 20 ms cho yêu cầu nhỏ; tệp lớn không giữ cả tệp trong RAM hai lần |
+| S2 | Sinh kiểu TS: `specta` hoặc `ts-rs` hoặc OpenAPI. Bản `tauri-specta` mới thấy là bản rc, cần xác nhận trên crates.io | một con đường duy nhất, sinh tự động, không lệch với zod hiện tại |
+| S3 | SQLCipher với `rusqlite` (hoặc `sqlx-sqlite`) trên Windows MSVC; khóa qua DPAPI | mở, ghi, đọc 20.000 hồ sơ; dựng bộ cài không cần công cụ ngoài |
+| S4 | Đọc xlsx bằng `calamine`, ghi xlsx bằng `rust_xlsxwriter`: so với bố cục báo cáo đã chốt ngày 21/11 (đầu trang cố định, định dạng số, in A4 ngang) | tệp mở đúng trong Excel; bảng chéo và dòng tổng giống bản TS |
+
+Phiên bản crate chốt tại R0 từ crates.io. Tại thời điểm rà soát, tìm thấy Tauri 2.13.0 (28/11/2026) và sqlx 0.9.x; các số này chưa được kiểm trực tiếp trên crates.io.
+
+### R1: Lõi miền (4 tuần)
+
+Cài `core` và `contracts`: máy trạng thái, giải tuyến duyệt (gồm luật không dồn hai bước cho một người, chặn tự duyệt), vị từ phạm vi (ALL, cụm, chi nhánh, phòng), tính SLA theo ngày lịch và ngày làm việc có ngày nghỉ, quy tắc ẩn trường theo vai trò. Chạy bộ kịch bản vàng ở chế độ không IO. Chấp nhận: toàn bộ kịch bản khớp; `proptest` không tìm được vi phạm bất biến; độ phủ `core` từ 90%.
+
+### R2: Kho và use case (4 tuần)
+
+`store` SQLite trước (đơn giản, kiểm chứng nhanh), PostgreSQL ở R4. `app`: các lệnh workflow dưới dạng giao dịch đơn (kiểm `expectedVersion`, `Idempotency-Key`, ghi sổ, outbox). `files`: nhập và xuất Excel, DOCX, ZIP, lưu minh chứng cục bộ (đã cách ly, băm SHA-256). Xác thực: argon2id, TOTP, phiên, giới hạn thử. Chấp nhận: kịch bản vàng khớp qua `app` trên SQLite; nhập 5.000 dòng và xuất 10.000 dòng đạt ngưỡng hiệu năng.
+
+### R3: Vỏ Tauri v2, bản local (3 đến 4 tuần)
+
+- Khởi động: tạo cơ sở dữ liệu mã hóa ở lần chạy đầu, chạy migration, tạo quản trị viên đầu tiên (không có mật khẩu mặc định).
+- Cửa sổ, menu, hộp thoại chọn tệp, kéo thả Excel vào màn nhập liệu, nhớ vị trí cửa sổ.
+- Sao lưu và khôi phục một tệp `.bgsbak` (cơ sở dữ liệu cộng minh chứng cộng băm kiểm tra); nhắc sao lưu định kỳ.
+- Bộ cài MSI hoặc NSIS, ký số, cập nhật tự động có chữ ký (plugin updater), nhật ký chẩn đoán xuất được mà không chứa dữ liệu khách hàng.
+- Worker SLA chạy trong tiến trình khi ứng dụng mở, và bù lại các mốc đã lỡ khi mở lại.
+- Chấp nhận: cài sạch trên Windows 11 và Windows 10 có WebView2; chạy trọn vòng đời hồ sơ qua các vai trò; kịch bản vàng khớp qua đường IPC; mất điện giữa chừng không hỏng dữ liệu (kiểm bằng cách kết thúc tiến trình khi đang ghi); bộ cài dưới 40 MB (mục tiêu).
+
+### Cổng quyết định sau R3
+
+Đánh giá bằng số đo thật: tốc độ, số lỗi, chi phí bảo trì hai codebase. Nếu `app` và `core` Rust đã đạt tương đương, R4 mới đáng làm. Nếu lợi ích chủ yếu là bản local thì dừng ở R3, giữ máy chủ Node.
+
+### R4: Máy chủ Rust thay Node (6 đến 8 tuần, nếu qua cổng)
+
+Làm theo kiểu "cây đa bóp nghẹt": `server` Rust đứng trước, route nào chưa chuyển thì chuyển tiếp sang Node. Thứ tự: đọc và báo cáo (an toàn, dễ so sánh), xuất tệp, rồi lệnh workflow, cuối cùng xác thực. Mỗi nhóm route chạy bóng (nhận bản sao lưu lượng, so kết quả, không trả về người dùng) tối thiểu một tuần trước khi chuyển thật. `store` PostgreSQL dùng đúng bảng hiện có; không đổi schema trong cùng release với chuyển ngôn ngữ. Triển khai: Cloud Run theo ADR-001 hoặc máy chủ nội bộ; Vercel không phù hợp cho tiến trình Rust dài hạn.
+
+### R5: Đồng bộ giữa bản local và máy chủ (tùy chọn)
+
+Chỉ làm khi có nhu cầu thật. Nền sẵn có: hồ sơ có `version`, lệnh có `expectedVersion` và `Idempotency-Key`, sổ sự kiện có mã sự kiện. Hướng: bản local đẩy sự kiện lên máy chủ, máy chủ áp theo `expectedVersion`, xung đột hiện cho người dùng quyết định; không gộp tự động. Không làm đồng bộ hai chiều trong MVP.
+
+## 7. Quyết định cần chủ hệ thống chốt
+
+| Mã | Câu hỏi | Mặc định đề xuất | Hệ quả nếu đổi |
+|---|---|---|---|
+| D1 | "Bản local" dùng để làm gì: (a) đào tạo và demo, (b) kiểm toán viên làm việc ngoại tuyến rồi nộp lại, (c) một đơn vị nhỏ chạy độc lập? | (a) và (c) ở MVP; (b) cần R5 | Nếu (b): bắt buộc làm R5 và chốt cách xử lý xung đột. |
+| D2 | Nhiều người dùng chung một bản local? | Một máy một cơ sở dữ liệu, nhiều tài khoản cục bộ. Không chia sẻ tệp SQLite qua thư mục mạng (dễ hỏng dữ liệu) | Nhiều người trên LAN: đóng gói `server` Rust thành dịch vụ Windows, Tauri làm máy khách. |
+| D3 | Dữ liệu thật có được đặt trên máy cá nhân không? | Có, nhưng mã hóa, có sao lưu và có nhật ký chuỗi băm | Nếu chính sách cấm: bản local chỉ chạy dữ liệu mẫu. |
+| D4 | Có cần ký số bộ cài không (cần chứng chỉ mua)? | Có; không ký thì SmartScreen cảnh báo người dùng | Ảnh hưởng ngân sách và thời điểm phát hành. |
+| D5 | Có đi tiếp R4 (thay Node bằng Rust) không? | Quyết định ở cổng sau R3 bằng số đo | Nếu không: giữ lõi Rust cho bản local và máy chủ Node cho đám mây, chấp nhận hai codebase miền. |
+| D6 | Nâng zod 3 lên 4 cùng Pha 2 hay riêng? | Riêng, trước Pha 2 | Hợp đồng OpenAPI nên sinh sau khi nâng. |
+
+## 8. Không làm
+
+- Không viết lại giao diện bằng Rust (Leptos, Yew, Dioxus). Webview của Tauri chạy React tốt; bỏ React là bỏ khoảng 13 nghìn dòng giao diện đã chỉnh cho tiếng Việt và khả năng truy cập, mà không đổi được gì cho người dùng.
+- Không chuyển Rust một lần. Mỗi pha có số đo và cổng riêng; qua được R3 là đã có bản local.
+- Không đổi schema PostgreSQL trong cùng release với đổi ngôn ngữ.
+- Không dùng ORM. Không tách vi dịch vụ: quy mô hiện tại không cần.
+- Không chia sẻ một tệp SQLite giữa nhiều máy.
+- Không bỏ PostgreSQL và Drive ở bản đám mây.
+
+## 9. Việc nên làm trong tuần này
+
+1. `npm audit fix` cho phần không phá vỡ, chạy `npm run ci` (N08).
+2. Thêm workflow CI trên GitHub (N09) và Biome.
+3. Vẽ `workQueue.actionable` ra trang chủ (U01), việc nhỏ nhất mà hiệu quả nhất với người duyệt.
+4. Kiểm `GoogleDriveViewerModal` còn được dùng không; bỏ `alert` giả (U04).
+5. Đo lại thời gian từng bước workflow ở 0, 5.000, 20.000 hồ sơ để có baseline cho Pha 2.
+6. Cài Visual Studio Build Tools và đổi sang toolchain MSVC để R0 không bị chặn.
+7. Trả lời D1 đến D3 (mục 7), vì chúng quyết định kích thước của R2 và R3.
+
+## 10. Rủi ro chính
+
+| Rủi ro | Mức | Giảm thiểu |
+|---|---|---|
+| Hai nơi cài cùng một luật miền (TS và Rust) trong lúc chuyển, lệch nhau | Cao | Bộ kịch bản vàng chạy trên cả hai trong CI; mỗi khác biệt phải có người duyệt. |
+| Chuyển Rust trước khi sửa mô hình ghi, sao chép nút thắt | Cao | Pha 2 là điều kiện của R2. |
+| Đồng bộ gặp xung đột dữ liệu | Cao | Để R5 tùy chọn; không gộp tự động. |
+| Tauri v2 thay đổi nhanh (nhiều bản 2.x trong năm) | Trung bình | Chốt phiên bản ở R0, cập nhật theo lịch, đọc ghi chú phát hành trước khi nâng. |
+| Bộ cài chưa ký bị chặn bởi SmartScreen hoặc phần mềm diệt vi-rút | Trung bình | D4; thử trên máy sạch ở R3. |
+| Mất khóa mã hóa cơ sở dữ liệu local là mất dữ liệu | Trung bình | Sao lưu `.bgsbak` bắt buộc ở lần chạy đầu; cho phép xuất khóa khôi phục có mật khẩu. |
+| Phụ thuộc vào ít người hiểu Rust trong tổ chức | Trung bình | Giữ `core` nhỏ, có đặc tả tiếng Việt (Pha 3) và test đọc như tài liệu. |
+
+## 11. Cách đánh dấu hoàn tất
+
+Một mục chỉ được đánh dấu xong khi có: diff, test chạy được, và số đo hoặc ảnh chụp màn hình tương ứng. Các cổng G1 đến G8 trong `planupp.md` vẫn là điều kiện phát hành bản đám mây và không bị thay thế bởi file này. Mọi nội dung mới trong file này (văn bản, mã, chú thích) viết tiếng Việt, dấu câu ASCII, chạy slop-guard trước khi nhập vào kho.
+
+## 12. Tiến độ thực thi (cập nhật 19/12/2026)
+
+Đã chạy sau các thay đổi này: `npm run typecheck`, unit 431 test, integration 196 test, contract 3 test (đều qua), `vite build`, và `tests/e2e/navigation-routes-smoke.mjs` với bốn tài khoản thử nghiệm local (admin, kiểm soát chi nhánh, cán bộ chi nhánh, cán bộ kiểm tra). Chưa chạy: `npm run ci` đầy đủ, `ci.yml` trên GitHub, test trên PostgreSQL thật.
+
+| Mục | Trạng thái | Ghi chú |
+|---|---|---|
+| Pha 0.1 CI | Đã viết, chưa chạy trên GitHub | `.github/workflows/ci.yml`: job `verify` và job `dependency-audit` (không chặn) |
+| Pha 0.2 Biome hoặc ESLint | Chưa làm | Cần cài gói; hook install-guard chặn cài thẳng từ registry |
+| Pha 0.3 nâng gói có lỗ hổng | Chưa làm | `npm audit fix` bị lỗi nội bộ của npm; `npm update` bị install-guard chặn. Cần chạy luồng `npm pack`, quét, cài bản đã quét |
+| Pha 0.4 baseline hiệu năng | Chưa làm | |
+| Pha 0.5 Playwright cộng axe | Một phần | Có smoke điều hướng; chưa có axe |
+| Pha 1.1 `allowedActions` từ máy chủ (N03) | Chưa làm | Cần sửa hợp đồng API |
+| Pha 1.2 "Chờ bạn xử lý" (U01, U02) | Xong | `MyWorkList.tsx`, mở thẳng vào danh sách việc, mở hồ sơ bằng một lần bấm |
+| Pha 1.3 URL cho từng màn (U03) | Xong, trừ bộ lọc | `/ho-so/<mã>`, `/nhap-du-lieu`, `/bao-cao`, `/cau-hinh`; F5, Quay lại và liên kết hỏng đã kiểm. Tab con của Cấu hình và bộ lọc chưa vào URL |
+| Pha 1.4 xác nhận và thông báo (U04, U06) | Một phần | `ConfirmDialog` thay mọi `window.confirm`; mọi `alert` thành banner trong màn nhập dữ liệu. Toast có hoàn tác chưa làm |
+| Pha 1.5 đến 1.7 | Chưa làm | Tab theo vai trò, menu người dùng và chuông, bảng ảo hóa, tách `App.tsx` |
+| Viết lại chữ giao diện nghe như AI | Xong cho các màn đang dùng | Đăng nhập, đổi mật khẩu, quản trị người dùng, chuyên đề, nhập dữ liệu, lỗi mạng. Test `ui-copy` khóa các cụm đã bỏ |
+| Xóa mã chết | Xong | Hai dashboard cũ, viewer Drive giả, `SlaEscalationConfig`, `KpiCard` |
+| Pha 2, Pha 3, R0 đến R5 | Chưa bắt đầu | Rust cần Pha 2 xong và các quyết định D1 đến D3 |
+
+Còn lại về chữ: màn Authenticator chưa có mã QR (giao diện chỉ hiện khóa và đường dẫn thiết lập); thêm QR cần một thư viện hoặc bộ mã hóa riêng.

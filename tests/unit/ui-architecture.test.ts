@@ -74,7 +74,7 @@ describe('UI and business terminology architecture', () => {
     const ingestion = read('src/components/internal/FastDataIngestion.tsx');
     expect(ingestion).not.toContain('disabled={!targetSelected}');
     expect(ingestion).toContain('Có thể chọn tệp trước');
-    expect(ingestion).toContain('Cần chọn Chuyên đề trước khi lưu');
+    expect(ingestion).toContain('Chọn chuyên đề trước khi lưu dữ liệu.');
     expect(ingestion).toContain('Tạo chuyên đề từ tiểu biên bản');
     expect(ingestion).toContain('importCampaignDraft');
     expect(ingestion).toContain('onCampaignCreated');
@@ -211,8 +211,8 @@ describe('UI and business terminology architecture', () => {
     const reports = read('src/components/reports/ReportsWorkspace.tsx');
     const apiSource = read('src/services/api.ts');
 
-    expect(apiSource).toContain('Không thể kết nối tới máy chủ báo cáo');
-    expect(apiSource).toContain("endpoint: ${endpoint}");
+    expect(apiSource).toContain('Không kết nối được tới máy chủ');
+    expect(apiSource).not.toContain('endpoint: ${endpoint}');
     expect(reports).toContain('Thử lại báo cáo');
   });
 
@@ -379,7 +379,7 @@ describe('UI and business terminology architecture', () => {
     expect(editor).toContain('Thay đổi chỉ áp dụng cho hồ sơ tạo sau khi lưu.');
 
     // A disabled block must say what unlocks it.
-    expect(formSchema).toContain('Thêm ít nhất một trường ở mục "Trường dữ liệu của form" bên dưới trước.');
+    expect(formSchema).toContain('Thêm ít nhất một trường ở mục "Trường dữ liệu của biểu mẫu" bên dưới trước.');
 
     // The branch-leader role exists in the routes, so the reference table must document it.
     expect(matrix).toContain("'branchLeader'");
@@ -435,7 +435,8 @@ describe('UI and business terminology architecture', () => {
     const viewer = read('src/components/admin/AuditTrailViewer.tsx');
     const apiSource = read('src/services/api.ts');
     expect(viewer).toContain('Tải CSV');
-    expect(viewer).toContain('window.confirm');
+    expect(viewer).toContain('useConfirm');
+    expect(viewer).not.toContain('window.confirm');
     expect(viewer).toContain('api.downloadAuditEventsCsv');
     expect(viewer).toContain('api.clearTestAuditEvents');
     expect(apiSource).toContain('downloadAuditEventsCsv');

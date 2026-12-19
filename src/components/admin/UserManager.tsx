@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { useConfirm } from '../common/ConfirmDialog';
 import {
   ArrowRightLeft,
   Building2,
@@ -141,7 +142,7 @@ const UserCard: React.FC<UserCardProps> = ({ user, compact = false, onAuthentica
         {user.googleWorkspaceEmail && user.googleWorkspaceEmail.toLowerCase() !== user.email.toLowerCase() && (
           <div className="mt-1 flex min-w-0 items-center gap-1 text-xs text-info">
             <Mail className="h-3 w-3 shrink-0" />
-            <span className="truncate" title="Email Google Workspace để cấp quyền tệp đính kèm">Drive: {user.googleWorkspaceEmail}</span>
+            <span className="truncate" title="Email Google Workspace (để cấp quyền Drive)">Drive: {user.googleWorkspaceEmail}</span>
           </div>
         )}
       </div>
@@ -172,6 +173,7 @@ const UserCard: React.FC<UserCardProps> = ({ user, compact = false, onAuthentica
 );
 
 export const UserManager: React.FC<Props> = ({ users, orgUnits, loading = false, onUserCreated, onUsersImported, onAuthenticatorChange, onAuthenticatorConfirm, onUserUpdated, onUserDeleted, onUserPasswordReset, onUserPasswordResetEmail }) => {
+  const { confirm, dialog } = useConfirm();
   const [directoryView, setDirectoryView] = useState<DirectoryView>('INTERNAL');
   // Card grouping is good for reading an org chart and bad for finding one person among
   // hundreds; the list is the opposite. Both read the same filtered set.
@@ -279,11 +281,11 @@ export const UserManager: React.FC<Props> = ({ users, orgUnits, loading = false,
     const needsInternalTeam = role === 'INTERNAL_OFFICER' || role === 'INTERNAL_APPROVER';
     if (!fullName || !email) return;
     if (portal === 'BRANCH' && selectedBranch && !selectedCluster) {
-      setToastMessage('Hãy chọn Cụm trước khi chọn Chi nhánh.');
+      setToastMessage('Chọn Cụm trước, rồi mới chọn Chi nhánh.');
       return;
     }
     if (portal === 'BRANCH' && selectedDepartment && !selectedBranch) {
-      setToastMessage('Hãy chọn Chi nhánh trước khi chọn Phòng / PGD.');
+      setToastMessage('Chọn Chi nhánh trước, rồi mới chọn Phòng / PGD.');
       return;
     }
 
@@ -384,7 +386,7 @@ export const UserManager: React.FC<Props> = ({ users, orgUnits, loading = false,
       await api.stepUp({ password });
       const result = await onAuthenticatorChange(user.id, { enabled });
       if (result.setup) setAuthenticatorSetup({ userId: user.id, fullName: user.fullName, code: '', ...result.setup });
-      setToastMessage(enabled ? `Đã cấp secret Authenticator cho ${user.fullName}; cần xác nhận mã 6 chữ số.` : `Đã tắt Authenticator cho ${user.fullName}.`);
+      setToastMessage(enabled ? `Đã tạo khóa Authenticator cho ${user.fullName}. Nhập mã 6 chữ số để xác nhận.` : `Đã tắt Authenticator cho ${user.fullName}.`);
       setTimeout(() => setToastMessage(null), 6000);
     } catch (error) {
       setToastMessage(error instanceof Error ? error.message : 'Không thể cập nhật Authenticator.');
@@ -435,7 +437,13 @@ export const UserManager: React.FC<Props> = ({ users, orgUnits, loading = false,
   };
 
   const handleDeleteUser = async (user: UserProfile) => {
-    if (!window.confirm(`Xóa tài khoản ${user.fullName}? Thao tác này không thể hoàn tác.`)) return;
+    const confirmed = await confirm({
+      title: `Xóa tài khoản ${user.fullName}?`,
+      message: 'Tài khoản bị xóa không khôi phục được. Nếu người này còn giữ bước duyệt, bạn sẽ được nhắc bàn giao trước.',
+      confirmLabel: 'Xóa tài khoản',
+      tone: 'danger',
+    });
+    if (!confirmed) return;
     setUpdatingUserId(user.id);
     try {
       if (!await confirmAccountAdministration('xóa tài khoản')) return;
@@ -491,6 +499,7 @@ export const UserManager: React.FC<Props> = ({ users, orgUnits, loading = false,
 
   return (
     <div className="space-y-5" data-testid="admin-user-directory" aria-busy={Boolean(updatingUserId)}>
+      {dialog}
       {toastMessage && (
         <div role="status" className="flex items-center justify-between rounded-xl bg-brand-500 p-4 text-xs font-semibold text-white shadow-lg">
           <div className="flex items-center gap-2"><Key className="h-4 w-4" /><span>{toastMessage}</span></div>
@@ -503,7 +512,7 @@ export const UserManager: React.FC<Props> = ({ users, orgUnits, loading = false,
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <p className="flex items-center gap-2 text-xs font-black text-amber-900"><Key className="h-4 w-4" />Mật khẩu tạm của {issuedCredential.fullName}</p>
-              <p className="mt-1 text-xs font-semibold text-amber-800">Chỉ hiển thị lần này. Chuyển cho người dùng và yêu cầu đổi ngay sau khi đăng nhập.</p>
+              <p className="mt-1 text-xs font-semibold text-amber-800">Mật khẩu chỉ hiện một lần. Gửi cho người dùng và nhắc họ đổi ngay khi đăng nhập.</p>
               <dl className="mt-3 grid gap-2 sm:grid-cols-2">
                 <div className="rounded-lg border border-amber-300 bg-white p-2.5">
                   <dt className="text-xs font-bold text-slate-500">Tên đăng nhập</dt>
@@ -525,10 +534,10 @@ export const UserManager: React.FC<Props> = ({ users, orgUnits, loading = false,
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <p className="flex items-center gap-2 text-xs font-black text-info"><ShieldCheck className="h-4 w-4" />Xác nhận Google Authenticator cho {authenticatorSetup.fullName}</p>
-              <p className="mt-1 text-xs font-semibold text-info">Quét secret, nhập mã 6 chữ số đang hiển thị để hoàn tất. Secret chỉ hiển thị một lần.</p>
+              <p className="mt-1 text-xs font-semibold text-info">Trong Google Authenticator, chọn nhập khóa thiết lập và dán khóa bên dưới. Sau đó gõ mã 6 chữ số đang hiện trong ứng dụng để xác nhận. Khóa chỉ hiện một lần.</p>
               <dl className="mt-3 grid gap-2 sm:grid-cols-2">
-                <div className="rounded-lg border border-info-border bg-white p-2.5"><dt className="text-xs font-bold text-slate-500">Secret</dt><dd className="mt-1 select-all break-all font-mono text-sm font-bold text-slate-900">{authenticatorSetup.secret}</dd></div>
-                <div className="rounded-lg border border-info-border bg-white p-2.5"><dt className="text-xs font-bold text-slate-500">otpauth URI</dt><dd className="mt-1 select-all break-all font-mono text-xs font-semibold text-slate-900">{authenticatorSetup.otpauthUri}</dd></div>
+                <div className="rounded-lg border border-info-border bg-white p-2.5"><dt className="text-xs font-bold text-slate-500">Khóa thiết lập</dt><dd className="mt-1 select-all break-all font-mono text-sm font-bold text-slate-900">{authenticatorSetup.secret}</dd></div>
+                <div className="rounded-lg border border-info-border bg-white p-2.5"><dt className="text-xs font-bold text-slate-500">Đường dẫn thiết lập</dt><dd className="mt-1 select-all break-all font-mono text-xs font-semibold text-slate-900">{authenticatorSetup.otpauthUri}</dd></div>
               </dl>
               <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-end">
                 <label className="grid gap-1 text-xs font-bold text-slate-600">Mã 6 chữ số
@@ -537,7 +546,7 @@ export const UserManager: React.FC<Props> = ({ users, orgUnits, loading = false,
                 <button type="button" onClick={handleAuthenticatorConfirmation} disabled={authenticatorSetup.code.length !== 6 || updatingAuthenticatorId === authenticatorSetup.userId} className="rounded-lg bg-info px-3 py-2 text-xs font-bold text-white disabled:cursor-not-allowed disabled:opacity-50">Xác nhận thiết bị</button>
               </div>
             </div>
-            <button type="button" aria-label="Tôi đã lưu secret Authenticator" onClick={() => setAuthenticatorSetup(null)} className="shrink-0 rounded-lg p-1 text-info hover:bg-info-surface"><X className="h-4 w-4" /></button>
+            <button type="button" aria-label="Đóng, đã lưu khóa thiết lập" onClick={() => setAuthenticatorSetup(null)} className="shrink-0 rounded-lg p-1 text-info hover:bg-info-surface"><X className="h-4 w-4" /></button>
           </div>
         </div>
       )}
@@ -568,7 +577,7 @@ export const UserManager: React.FC<Props> = ({ users, orgUnits, loading = false,
       {userImportPreview.length > 0 && (
         <section className="rounded-2xl border border-rule bg-white p-4 shadow-panel" aria-label="Xem trước nhập người dùng">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div><h4 className="text-sm font-bold text-slate-900">Xem trước danh sách người dùng</h4><p className="mt-1 text-xs text-slate-500">{userImportPreview.filter(row => !row.errors.length).length} hợp lệ · {userImportPreview.filter(row => row.errors.length).length} cần sửa. Email Google Workspace chỉ dùng để cấp quyền tệp đính kèm; quản trị viên vẫn là người kết nối Google Drive.</p></div>
+            <div><h4 className="text-sm font-bold text-slate-900">Xem trước danh sách người dùng</h4><p className="mt-1 text-xs text-slate-500">{userImportPreview.filter(row => !row.errors.length).length} hợp lệ · {userImportPreview.filter(row => row.errors.length).length} cần sửa. Email Google Workspace chỉ dùng để cấp quyền Drive. Người kết nối Google Drive vẫn là quản trị viên.</p></div>
             <div className="flex gap-2"><button type="button" onClick={() => setUserImportPreview([])} className="rounded-xl px-4 py-2 text-xs font-bold text-slate-600">Hủy</button><button type="button" onClick={commitUserImport} disabled={isImportingUsers || !userImportPreview.some(row => row.payload && !row.errors.length)} className="inline-flex items-center gap-2 rounded-xl bg-brand-500 px-4 py-2 text-xs font-bold text-white disabled:bg-slate-300"><Download className="h-4 w-4" />{isImportingUsers ? 'Đang tạo...' : 'Tạo tài khoản hợp lệ'}</button></div>
           </div>
           <div className="mt-3 max-h-72 overflow-auto rounded-xl border border-rule"><table className="w-full text-left text-xs"><thead className="sticky top-0 bg-slate-100"><tr><th className="p-2">Dòng</th><th className="p-2">Người dùng</th><th className="p-2">Vai trò</th><th className="p-2">Mật khẩu</th><th className="p-2">Kết quả</th></tr></thead><tbody>{userImportPreview.map(row => <tr key={row.rowNumber} className="border-t border-slate-100"><td className="p-2">{row.rowNumber}</td><td className="p-2"><div className="font-semibold">{row.payload?.fullName || 'Không hợp lệ'}</div><div className="text-slate-500">{row.payload?.email}</div></td><td className="p-2">{row.payload?.primaryRole}</td><td className="p-2">{row.passwordMode === 'PROVIDED' ? 'Đã cung cấp' : 'Tự sinh'}</td><td className={`p-2 ${row.errors.length ? 'text-red-700' : 'text-emerald-700'}`}>{row.errors.join('; ') || 'Sẵn sàng'}</td></tr>)}</tbody></table></div>
@@ -713,7 +722,7 @@ export const UserManager: React.FC<Props> = ({ users, orgUnits, loading = false,
                 <div><div className="text-xs font-bold text-amber-700">Chưa phân công</div><h4 className="mt-1 text-base font-bold text-slate-900">Người dùng chưa có địa bàn</h4></div>
                 <span className="rounded-full bg-white px-3 py-1 text-xs font-bold text-amber-800">{unassignedUsers.length} người dùng</span>
               </div>
-              <p className="mt-3 text-xs font-semibold text-amber-800">Có thể mở hồ sơ và vào Sửa để phân công Cụm, Chi nhánh, Phòng / PGD sau.</p>
+              <p className="mt-3 text-xs font-semibold text-amber-800">Bấm Sửa ở từng người để chọn Cụm, Chi nhánh, Phòng / PGD.</p>
               <div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">{unassignedUsers.map(user => <UserCard key={user.id} user={user} onAuthenticatorChange={handleAuthenticatorChange} updatingAuthenticator={updatingAuthenticatorId === user.id} onEdit={handleEditUser} onDelete={handleDeleteUser} onHandover={setHandoverUser} onResetPassword={handleResetPassword} onSendResetEmail={handleSendResetEmail} />)}</div>
             </article>
           )}
@@ -732,8 +741,8 @@ export const UserManager: React.FC<Props> = ({ users, orgUnits, loading = false,
                 <label className="text-xs font-bold text-slate-700">Họ và tên<input value={fullName} onChange={event => setFullName(event.target.value)} className="mt-1.5 min-h-11 w-full rounded-xl border border-rule px-3 text-xs font-medium outline-none focus:border-brand-500" required /></label>
                 <label className="text-xs font-bold text-slate-700">Email doanh nghiệp<input type="email" value={email} onChange={event => setEmail(event.target.value)} className="mt-1.5 min-h-11 w-full rounded-xl border border-rule px-3 text-xs font-medium outline-none focus:border-brand-500" required /></label>
               </div>
-              <label className="block text-xs font-bold text-slate-700">Email Google Workspace để cấp quyền tệp đính kèm<input type="email" value={googleWorkspaceEmail} onChange={event => setGoogleWorkspaceEmail(event.target.value)} placeholder="Để trống nếu trùng email doanh nghiệp" className="mt-1.5 min-h-11 w-full rounded-xl border border-rule px-3 text-xs font-medium outline-none focus:border-brand-500" /><span className="mt-1 block text-xs font-medium text-slate-500">Dùng để cấp quyền Google Drive; không thay đổi email hoặc mật khẩu đăng nhập.</span></label>
-              <label className="block text-xs font-bold text-slate-700">Mật khẩu ban đầu (tùy chọn)<input type="password" value={initialPassword} onChange={event => setInitialPassword(event.target.value)} minLength={12} placeholder="Bỏ trống để sinh mật khẩu tạm" className="mt-1.5 min-h-11 w-full rounded-xl border border-rule px-3 text-xs font-medium outline-none focus:border-brand-500" /><span className="mt-1 block text-xs font-medium text-slate-500">Nếu bỏ trống, hệ thống sinh mật khẩu tạm và chỉ hiển thị một lần sau khi tạo.</span></label>
+              <label className="block text-xs font-bold text-slate-700">Email Google Workspace (để cấp quyền Drive)<input type="email" value={googleWorkspaceEmail} onChange={event => setGoogleWorkspaceEmail(event.target.value)} placeholder="Bỏ trống nếu giống email đăng nhập" className="mt-1.5 min-h-11 w-full rounded-xl border border-rule px-3 text-xs font-medium outline-none focus:border-brand-500" /><span className="mt-1 block text-xs font-medium text-slate-500">Chỉ dùng để cấp quyền Drive. Không đổi email hay mật khẩu đăng nhập.</span></label>
+              <label className="block text-xs font-bold text-slate-700">Mật khẩu ban đầu (tùy chọn)<input type="password" value={initialPassword} onChange={event => setInitialPassword(event.target.value)} minLength={12} placeholder="Bỏ trống để sinh mật khẩu tạm" className="mt-1.5 min-h-11 w-full rounded-xl border border-rule px-3 text-xs font-medium outline-none focus:border-brand-500" /><span className="mt-1 block text-xs font-medium text-slate-500">Bỏ trống thì hệ thống tạo mật khẩu tạm và chỉ hiện một lần sau khi tạo.</span></label>
               <div className="grid gap-4 sm:grid-cols-2">
                 <label className="text-xs font-bold text-slate-700">Khối người dùng<select value={portal} onChange={event => handlePortalChange(event.target.value as 'INTERNAL' | 'BRANCH')} className="mt-1.5 min-h-11 w-full rounded-xl border border-rule bg-white px-3 text-xs"><option value="INTERNAL">Khối nội bộ</option><option value="BRANCH">Mạng lưới chi nhánh</option></select></label>
                 <label className="text-xs font-bold text-slate-700">Vai trò<select value={role} onChange={event => setRole(event.target.value as UserRole)} className="mt-1.5 min-h-11 w-full rounded-xl border border-rule bg-white px-3 text-xs">
@@ -748,7 +757,7 @@ export const UserManager: React.FC<Props> = ({ users, orgUnits, loading = false,
               {portal === 'BRANCH' && (
                 <div className="space-y-4 rounded-xl border border-info-border bg-info-surface/60 p-4">
                   <p className="text-xs font-semibold text-info">Cụm dùng để lọc danh sách; quyền được cấp theo chi nhánh.</p>
-                  <p className="text-xs font-semibold text-info">Phân công là tùy chọn; có thể tạo tài khoản trước rồi vào Sửa để phân luồng sau.</p>
+                  <p className="text-xs font-semibold text-info">Phân công không bắt buộc. Tạo tài khoản trước, bấm Sửa để phân công sau.</p>
                   <label className="block text-xs font-bold text-slate-700">Cụm địa bàn<select value={selectedCluster} onChange={event => { setSelectedCluster(event.target.value); setSelectedBranch(''); setSelectedDepartment(''); }} className="mt-1.5 min-h-11 w-full rounded-xl border border-rule bg-white px-3 text-xs"><option value="">-- Chưa phân công --</option>{clusters.map(cluster => <option key={cluster.id} value={cluster.id}>{cluster.name}</option>)}</select></label>
                   <label className="block text-xs font-bold text-slate-700">Chi nhánh<select value={selectedBranch} onChange={event => { setSelectedBranch(event.target.value); setSelectedDepartment(''); }} className="mt-1.5 min-h-11 w-full rounded-xl border border-rule bg-white px-3 text-xs" disabled={!selectedCluster}><option value="">-- Chưa phân công --</option>{branchesInCluster.map(branch => <option key={branch.id} value={branch.code}>{branch.code} · {branch.name}</option>)}</select></label>
                   <label className="block text-xs font-bold text-slate-700">Phòng / PGD<select value={selectedDepartment} onChange={event => setSelectedDepartment(event.target.value)} className="mt-1.5 min-h-11 w-full rounded-xl border border-rule bg-white px-3 text-xs" disabled={!selectedBranch}><option value="">-- Chưa phân công --</option>{departments.map(department => <option key={department.id} value={department.name}>{department.name}</option>)}</select></label>

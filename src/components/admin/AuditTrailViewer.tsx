@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useConfirm } from '../common/ConfirmDialog';
 import { AlertCircle, Download, History, RefreshCw, Search, Trash2 } from 'lucide-react';
 import { AuditLogEntry, UserRole, WorkflowCommand } from '../../../shared/contracts';
 import { api } from '../../services/api';
@@ -20,6 +21,7 @@ const roleLabel = (role: string): string => userRoleLabels[role as UserRole] || 
 const AUDIT_PAGE_SIZE = 50;
 
 export const AuditTrailViewer: React.FC = () => {
+  const { confirm, dialog } = useConfirm();
   const [searchTerm, setSearchTerm] = useState('');
   const [logs, setLogs] = useState<AuditLogEntry[]>([]);
   const [page, setPage] = useState(1);
@@ -74,9 +76,12 @@ export const AuditTrailViewer: React.FC = () => {
   };
 
   const clearTestAuditEvents = async (): Promise<void> => {
-    const confirmed = window.confirm(
-      'Xóa toàn bộ nhật ký thử nghiệm trên máy hoặc trong môi trường kiểm thử? Thao tác này không thể hoàn tác.',
-    );
+    const confirmed = await confirm({
+      title: 'Xóa toàn bộ nhật ký thử nghiệm?',
+      message: 'Chỉ chạy được trên máy phát triển hoặc môi trường kiểm thử. Nhật ký đã xóa không lấy lại được.',
+      confirmLabel: 'Xóa nhật ký',
+      tone: 'danger',
+    });
     if (!confirmed) return;
 
     setIsClearing(true);
@@ -95,6 +100,7 @@ export const AuditTrailViewer: React.FC = () => {
 
   return (
     <div className="space-y-6">
+      {dialog}
       <section className="rounded-2xl border border-rule bg-white p-5 shadow-panel">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <h3 className="text-base font-bold text-slate-900">Nhật ký xử lý</h3>

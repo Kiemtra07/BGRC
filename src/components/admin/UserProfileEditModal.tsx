@@ -43,11 +43,11 @@ export const UserProfileEditModal: React.FC<Props> = ({ user, orgUnits, busy = f
     event.preventDefault();
     setError(null);
     if (user.portal === 'BRANCH' && selectedBranch && !selectedCluster) {
-      setError('Hãy chọn Cụm trước khi chọn Chi nhánh.');
+      setError('Chọn Cụm trước, rồi mới chọn Chi nhánh.');
       return;
     }
     if (user.portal === 'BRANCH' && selectedDepartment && !selectedBranch) {
-      setError('Hãy chọn Chi nhánh trước khi chọn Phòng / PGD.');
+      setError('Chọn Chi nhánh trước, rồi mới chọn Phòng / PGD.');
       return;
     }
     try {
@@ -91,11 +91,11 @@ export const UserProfileEditModal: React.FC<Props> = ({ user, orgUnits, busy = f
           <Field label="Email doanh nghiệp"><input required type="email" value={email} onChange={event => setEmail(event.target.value)} /></Field>
           <Field label="Số điện thoại"><input value={phone} onChange={event => setPhone(event.target.value)} /></Field>
         </div>
-        <Field label="Email Google Workspace để cấp quyền tệp đính kèm"><input type="email" value={googleWorkspaceEmail} onChange={event => setGoogleWorkspaceEmail(event.target.value)} placeholder="Để trống nếu trùng email doanh nghiệp" /><span className="mt-1 block text-xs font-medium text-slate-500">Dùng để cấp quyền Google Drive; không thay đổi email đăng nhập.</span></Field>
+        <Field label="Email Google Workspace (để cấp quyền Drive)"><input type="email" value={googleWorkspaceEmail} onChange={event => setGoogleWorkspaceEmail(event.target.value)} placeholder="Bỏ trống nếu giống email đăng nhập" /><span className="mt-1 block text-xs font-medium text-slate-500">Chỉ dùng để cấp quyền Drive. Không đổi email đăng nhập.</span></Field>
         <div className="space-y-4 rounded-xl border border-info-border bg-info-surface/60 p-4">
           <div>
             <h3 className="text-xs font-extrabold text-slate-800">Phân công tổ chức</h3>
-            <p className="mt-1 text-xs font-medium text-info">Có thể phân công sau. Nếu đã có phân công, hệ thống tự đổ đúng Cụm, Chi nhánh và Phòng / PGD hiện tại để bạn đổi khi cần.</p>
+            <p className="mt-1 text-xs font-medium text-info">Có thể phân công sau. Nếu người này đã được phân công, các ô bên dưới đang hiện Cụm, Chi nhánh, Phòng / PGD hiện tại.</p>
           </div>
           {user.portal === 'INTERNAL' ? (
             <label className="block text-xs font-bold text-slate-700">Nhóm nội bộ<select value={selectedInternalTeam} onChange={event => setSelectedInternalTeam(event.target.value)} className={fieldInputClass}><option value="">-- Chưa phân công --</option>{internalTeams.map(team => <option key={team.id} value={team.id}>{team.code} · {team.name}</option>)}</select></label>

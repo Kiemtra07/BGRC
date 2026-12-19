@@ -126,10 +126,9 @@ export class ApiService {
     } catch (reason) {
       clearTimeout(timeout);
       if (timeoutController.signal.aborted) {
-        throw new ApiError(`Máy chủ không phản hồi sau ${REQUEST_TIMEOUT_MS / 1000} giây (endpoint: ${endpoint}). Hãy thử lại.`, 0, 'API_TIMEOUT');
+        throw new ApiError(`Máy chủ không trả lời sau ${REQUEST_TIMEOUT_MS / 1000} giây. Thử lại sau ít phút.`, 0, 'API_TIMEOUT');
       }
-      const detail = reason instanceof Error ? reason.message : 'kết nối bị gián đoạn';
-      throw new ApiError(`Không thể kết nối tới máy chủ báo cáo (endpoint: ${endpoint}). Kiểm tra API/deployment rồi thử lại. ${detail}`, 0, 'API_NETWORK_ERROR');
+      throw new ApiError('Không kết nối được tới máy chủ. Kiểm tra mạng rồi thử lại.', 0, 'API_NETWORK_ERROR');
     }
     // Đồng hồ chỉ được tắt sau khi đã đọc xong thân phản hồi, không phải ngay khi có header:
     // `fetch` trả về từ lúc header về tới nơi, phần thân vẫn còn đang chảy và vẫn treo được.

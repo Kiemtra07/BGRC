@@ -123,7 +123,7 @@ export const WebFormFindingModal: React.FC<Props> = ({
     setImportBusy(true);
     setFormError(undefined);
     try {
-      if (!currentUser) throw new Error('Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại trước khi tải tệp.');
+      if (!currentUser) throw new Error('Phiên đăng nhập đã hết hạn. Đăng nhập lại rồi tải tệp.');
       let rows: WebFormFindingDTO[] = [];
       if (/\.xlsx?$/i.test(file.name)) {
         const legacyUser: LegacyUserProfile = {
@@ -186,7 +186,7 @@ export const WebFormFindingModal: React.FC<Props> = ({
     e.preventDefault();
     setFormError(undefined);
     if (!cif || !customerName || !errorCode || !errorTitle || !description) {
-      setFormError('Vui lòng nhập đủ CIF, tên khách hàng, mã lỗi, tiêu đề và mô tả sai sót.');
+      setFormError('Nhập đủ CIF, tên khách hàng, mã lỗi, tiêu đề và mô tả sai sót.');
       return;
     }
     if (!selectedBranch) {
@@ -235,8 +235,8 @@ export const WebFormFindingModal: React.FC<Props> = ({
       if (error instanceof ApiError && error.status === 409) {
         try { await onConflict?.(); } catch { /* Keep the draft usable if the background refresh is unavailable. */ }
         const conflictMessage = error.code === 'IMPORT_BATCH_DUPLICATE'
-          ? 'Lô nhập chưa được ghi vì có dòng trùng. Danh sách nền đã được tải lại; dữ liệu và tệp đã tách vẫn được giữ để đối chiếu, sửa rồi gửi lại.'
-          : 'Dữ liệu vừa thay đổi ở phiên khác. Danh sách nền đã được tải lại; bản nháp hiện tại vẫn được giữ để đối chiếu rồi gửi lại.';
+          ? 'Chưa lưu gì vì lô có dòng trùng. Dữ liệu và tệp bạn đã nhập vẫn còn nguyên: đối chiếu với danh sách vừa tải lại, sửa rồi gửi lại.'
+          : 'Có người vừa đổi dữ liệu ở phiên khác. Bản nháp của bạn vẫn còn: đối chiếu với danh sách vừa tải lại rồi gửi lại.';
         setFormError(conflictMessage);
       } else {
         setFormError(error instanceof Error ? error.message : 'Không thể tạo hồ sơ.');
@@ -292,7 +292,7 @@ export const WebFormFindingModal: React.FC<Props> = ({
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <p className="text-xs font-black text-brand-600">Tách hồ sơ từ tiểu biên bản</p>
-                <p className="mt-1 text-xs text-slate-600">Tải .xlsx, .xls, .docx hoặc PDF có OCR để tự tách nhiều mã sai sót. Vẫn có thể nhập tay bên dưới.</p>
+                <p className="mt-1 text-xs text-slate-600">Tải tệp .xlsx, .xls, .docx hoặc PDF có chữ chọn được (không phải ảnh quét) để tách nhiều mã sai sót. Cũng có thể nhập tay bên dưới.</p>
               </div>
               <label className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-lg bg-brand-500 px-3 py-2 text-xs font-bold text-white hover:bg-brand-600">
                 {importBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : /\.(docx|pdf)$/i.test(importFileName) ? <FileText className="h-4 w-4" /> : <FileSpreadsheet className="h-4 w-4" />}
@@ -444,7 +444,7 @@ export const WebFormFindingModal: React.FC<Props> = ({
               renderGridCell={renderCustomControl}
               renderCampaignContext={renderCampaignContext}
             />
-            {!allowEvidenceAttachments && <p className="mt-3 rounded-lg bg-white px-3 py-2 text-xs font-semibold text-slate-600">Loại báo cáo này xử lý bằng dữ liệu trên form, không yêu cầu tài liệu đính kèm.</p>}
+            {!allowEvidenceAttachments && <p className="mt-3 rounded-lg bg-white px-3 py-2 text-xs font-semibold text-slate-600">Loại báo cáo này chỉ cần dữ liệu trong biểu mẫu, không cần tệp đính kèm.</p>}
           </div>}
 
           <div>

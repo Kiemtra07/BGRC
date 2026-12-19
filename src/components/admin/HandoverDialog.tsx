@@ -117,7 +117,7 @@ export const HandoverDialog: React.FC<Props> = ({ user, onClose, onHandedOver })
               <p className="text-xs text-slate-700">
                 Đang giữ <strong>{data.total}</strong> hồ sơ ở các bước duyệt.
                 {data.hiddenOutOfScope > 0 && <> Có <strong>{data.hiddenOutOfScope}</strong> hồ sơ nằm ngoài phạm vi của bạn; cần quản trị viên có phạm vi toàn hệ thống bàn giao nốt.</>}
-                {data.items.length < data.total - data.hiddenOutOfScope && <> Danh sách hiển thị tối đa {data.items.length} hồ sơ; bàn giao xong hãy tải lại để làm tiếp.</>}
+                {data.items.length < data.total - data.hiddenOutOfScope && <> Danh sách hiển thị tối đa {data.items.length} hồ sơ; bàn giao xong, tải lại để làm tiếp.</>}
                 {(data.acceptedTargets > 0 || data.watchTargets > 0) && <> Mục tiếp nhận ({data.acceptedTargets}) và theo dõi ({data.watchTargets}) là của riêng người này, không chuyển theo.</>}
               </p>
 
@@ -131,7 +131,7 @@ export const HandoverDialog: React.FC<Props> = ({ user, onClose, onHandedOver })
                     </option>
                   ))}
                 </select>
-                {data.recipientOptions.length === 0 && <span className="mt-1 block font-semibold text-red-700">Chưa có ai đủ điều kiện nhận. Hãy bổ sung người có đúng vai trò và phạm vi.</span>}
+                {data.recipientOptions.length === 0 && <span className="mt-1 block font-semibold text-red-700">Chưa có ai đủ điều kiện nhận. Cần có người đúng vai trò và đúng phạm vi.</span>}
               </label>
 
               <div role="region" aria-label="Danh sách hồ sơ đang giữ" tabIndex={0} className="max-h-72 overflow-auto rounded-xl border border-rule">

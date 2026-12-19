@@ -9,9 +9,9 @@ interface LoginPageProps {
 
 /** Ba câu này luân phiên ở bảng bên trái; giữ ngắn để đọc trọn trong một nhịp đổi. */
 const PANEL_HIGHLIGHTS = [
-  { title: 'Theo dõi sai sót theo vòng đời', detail: 'Từ lúc phát hiện tới khi chi nhánh khắc phục và kiểm soát đóng hồ sơ.' },
-  { title: 'Bằng chứng khắc phục tập trung', detail: 'Mỗi mã lỗi giữ đủ tệp đính kèm, người chịu trách nhiệm và mốc thời hạn.' },
-  { title: 'Phê duyệt nhiều cấp, có dấu vết', detail: 'Chi nhánh trình, kiểm soát duyệt, mọi thao tác đều vào nhật ký.' },
+  { title: 'Mỗi sai sót một hồ sơ', detail: 'Ghi từ lúc kiểm tra phát hiện cho tới khi Hội sở đóng lỗi.' },
+  { title: 'Minh chứng nằm trong hồ sơ', detail: 'Tệp đính kèm, người phụ trách và hạn xử lý của từng mã lỗi ở cùng một chỗ.' },
+  { title: 'Duyệt qua từng cấp', detail: 'Chi nhánh gửi, kiểm soát duyệt, Hội sở đóng lỗi. Mỗi bước đều có trong nhật ký.' },
 ] as const;
 
 const HIGHLIGHT_INTERVAL_MS = 5_200;
@@ -115,7 +115,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin, onForgotPassword 
   const googleLoginEnabled = (import.meta as ImportMeta & { env?: { VITE_AUTH_MODE?: string } }).env?.VITE_AUTH_MODE === 'oidc';
   const requestForgotPassword = async (email: string) => {
     if (!email || !onForgotPassword) return;
-    try { await onForgotPassword(email); setError('Nếu email tồn tại, liên kết đặt lại mật khẩu đã được gửi.'); }
+    try { await onForgotPassword(email); setError('Nếu email này có tài khoản, liên kết đặt lại mật khẩu đã được gửi tới đó.'); }
     catch (reason) { setError(reason instanceof Error ? reason.message : 'Không thể gửi email đặt lại mật khẩu.'); }
     finally { setForgotOpen(false); }
   };
@@ -250,7 +250,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin, onForgotPassword 
             <h1 className="login-panel-title max-w-[12ch] text-[1.625rem] font-black leading-[1.18] tracking-[-0.01em] text-white sm:text-4xl sm:tracking-[-0.015em] lg:text-5xl lg:leading-[1.14]">Quản lý hồ sơ kiểm tra</h1>
             {/* Câu này lặp ý với câu highlight ngay dưới; trên mobile chỗ đứng quý hơn nên bỏ hẳn. */}
             <p className="login-panel-lede mt-4 hidden max-w-md text-sm leading-6 text-teal-50/75 sm:block sm:text-[0.9375rem]">
-              Đăng nhập để tiếp tục theo dõi hồ sơ, bằng chứng và phê duyệt.
+              Dùng tài khoản do quản trị viên cấp.
             </p>
 
             {/* `key` đổi theo câu đang hiện để React gắn lại node và animation chạy lại từ đầu. */}
@@ -326,7 +326,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin, onForgotPassword 
         <form onSubmit={event => { event.preventDefault(); void requestForgotPassword(forgotEmail.trim()); }} className="w-full max-w-md rounded-3xl border border-white/60 bg-white p-6 shadow-2xl sm:p-7">
           <div className="flex items-start gap-3">
             <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-600"><ShieldCheck className="h-5 w-5" /></div>
-            <div><h2 id="forgot-password-title" className="text-lg font-black text-slate-950">Đặt lại mật khẩu</h2><p id="forgot-password-description" className="mt-1 text-sm leading-5 text-slate-500">Nhập email doanh nghiệp để nhận liên kết an toàn.</p></div>
+            <div><h2 id="forgot-password-title" className="text-lg font-black text-slate-950">Đặt lại mật khẩu</h2><p id="forgot-password-description" className="mt-1 text-sm leading-5 text-slate-500">Nhập email công ty. Liên kết đặt lại mật khẩu sẽ gửi tới đó.</p></div>
           </div>
           <input type="email" required autoFocus autoComplete="email" value={forgotEmail} onChange={event => setForgotEmail(event.target.value)} className="mt-6 min-h-12 w-full rounded-2xl border border-slate-200 px-4 text-sm outline-none transition-colors focus:border-brand-500/70 focus:ring-0 focus-visible:outline-none" placeholder="email@doanhnghiep.vn" />
           <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end"><button type="button" onClick={() => setForgotOpen(false)} className="min-h-11 rounded-xl px-4 py-2 text-sm font-bold text-slate-600 transition-colors hover:bg-slate-100">Hủy</button><button type="submit" className="min-h-11 rounded-xl bg-brand-500 px-5 py-2 text-sm font-bold text-white shadow-panel transition-colors hover:bg-brand-600">Gửi liên kết</button></div>

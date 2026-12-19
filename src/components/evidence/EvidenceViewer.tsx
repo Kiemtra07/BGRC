@@ -125,7 +125,7 @@ const PdfViewer: React.FC<{ blob: Blob; fileName: string }> = ({ blob, fileName 
       canvas.style.width = `${Math.floor(viewport.width)}px`;
       canvas.style.height = `${Math.floor(viewport.height)}px`;
       const context = canvas.getContext('2d');
-      if (!context) throw new Error('Trình duyệt không hỗ trợ canvas 2D.');
+      if (!context) throw new Error('Trình duyệt này không hiển thị được bản xem trước PDF.');
       context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
       renderTask.current = page.render({ canvas, viewport });
       return renderTask.current.promise;

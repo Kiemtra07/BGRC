@@ -1,0 +1,49 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci --ignore-scripts
+
+      # Gồm: dry-run migration, typecheck, unit, integration, contract, secret preflight,
+      # dựng api/index.mjs và vite build.
+      - run: npm run ci
+
+      # Bản api/index.mjs đã commit phải trùng bản dựng lại từ cùng mã nguồn.
+      - name: Bundle khớp với mã nguồn
+        run: git diff --exit-code -- api/index.mjs
+
+  dependency-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Chưa chặn merge: còn lỗ hổng cũ chưa nâng xong (fastify, vite, zod). Bỏ dòng dưới khi sạch.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm audit --omit=dev --audit-level=high

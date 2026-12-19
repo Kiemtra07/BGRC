@@ -170,7 +170,7 @@ export interface SecuritySettingsResponse {
 }
 
 export const mfaPolicyLabels: Record<MfaPolicy, string> = {
-  DISABLED: 'Tắt — không yêu cầu mã',
+  DISABLED: 'Tắt, không yêu cầu mã',
   REQUIRED_INTERNAL: 'Bắt buộc với khối nội bộ',
   REQUIRED_ALL: 'Bắt buộc với toàn bộ người dùng',
 };

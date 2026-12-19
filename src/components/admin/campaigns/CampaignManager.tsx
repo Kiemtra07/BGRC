@@ -1,4 +1,5 @@
 import React, { ChangeEvent, FormEvent, useRef, useState } from 'react';
+import { useConfirm } from '../../common/ConfirmDialog';
 import { CalendarRange, Check, FileUp, Filter, FolderCog, LayoutGrid, List, Pencil, Plus, Search, Trash2, UsersRound } from 'lucide-react';
 import { AuditCampaign, CampaignImportDraft, CreateAuditCampaignDTO, OrgUnit, ReportChannel, UpdateAuditCampaignDTO, UserProfile } from '../../../../shared/contracts';
 
@@ -30,6 +31,7 @@ const campaignStatusTone: Record<string, string> = {
 };
 
 export const CampaignManager: React.FC<Props> = ({ canProvisionDrive, campaigns, users, orgUnits, channels, onCreate, onUpdate, onDelete, onImportDraft, onProvisionDrive }) => {
+  const { confirm, dialog } = useConfirm();
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<AuditCampaign | null>(null);
   const [busy, setBusy] = useState(false);
@@ -104,13 +106,20 @@ export const CampaignManager: React.FC<Props> = ({ canProvisionDrive, campaigns,
   };
 
   const remove = async (campaign: AuditCampaign) => {
-    if (!window.confirm(`Xóa chuyên đề "${campaign.name}"? Chỉ chuyên đề nháp chưa có hồ sơ mới có thể xóa.`)) return;
+    const confirmed = await confirm({
+      title: `Xóa chuyên đề "${campaign.name}"?`,
+      message: 'Chỉ xóa được chuyên đề nháp chưa có hồ sơ. Xóa xong không khôi phục được.',
+      confirmLabel: 'Xóa chuyên đề',
+      tone: 'danger',
+    });
+    if (!confirmed) return;
     try { setBusy(true); setError(null); await onDelete(campaign.id); }
     catch (reason) { setError(reason instanceof Error ? reason.message : 'Không thể xóa chuyên đề.'); }
     finally { setBusy(false); }
   };
 
   return <section className="space-y-4">
+    {dialog}
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div><h2 className="text-lg font-black text-slate-900">Chuyên đề kiểm tra</h2></div>
       <div className="flex flex-wrap gap-2"><input ref={importInputRef} type="file" accept=".docx,.pdf,.xlsx,.xls" className="hidden" onChange={importDocument} /><button type="button" disabled={importBusy} onClick={() => importInputRef.current?.click()} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-brand-500 px-4 text-xs font-bold text-brand-600 disabled:opacity-50"><FileUp className="h-4 w-4" />{importBusy ? 'Đang đọc tệp...' : 'Nhập DOCX, PDF hoặc Excel'}</button><button type="button" onClick={beginCreate} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-brand-500 px-4 text-xs font-bold text-white"><Plus className="h-4 w-4" />Tạo chuyên đề</button></div>
@@ -118,7 +127,7 @@ export const CampaignManager: React.FC<Props> = ({ canProvisionDrive, campaigns,
     {error && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-800">{error}</div>}
 
     {open && <form onSubmit={submit} className="grid gap-4 rounded-2xl border border-rule bg-white p-4 shadow-panel lg:grid-cols-2">
-      <div className="lg:col-span-2 rounded-xl border border-brand-100 bg-brand-50 px-3 py-2 text-xs text-brand-800">Tệp chỉ tạo bản nháp. Hãy kiểm tra nội dung và chọn đoàn/phạm vi trước khi lưu.</div>
+      <div className="lg:col-span-2 rounded-xl border border-brand-100 bg-brand-50 px-3 py-2 text-xs text-brand-800">Tệp chỉ tạo bản nháp. Kiểm tra nội dung, chọn đoàn và phạm vi rồi mới lưu.</div>
       {warnings.length > 0 && <ul className="lg:col-span-2 list-disc space-y-1 rounded-xl border border-amber-200 bg-amber-50 px-7 py-3 text-xs font-medium text-amber-800">{warnings.map(warning => <li key={warning}>{warning}</li>)}</ul>}
       <Field label="Mã chuyên đề"><input value={form.code} onChange={event => setForm({ ...form, code: event.target.value })} required className={inputClassName} /></Field>
       <Field label="Tên chuyên đề"><input value={form.name} onChange={event => setForm({ ...form, name: event.target.value })} required className={inputClassName} /></Field>
@@ -196,7 +205,7 @@ export const CampaignManager: React.FC<Props> = ({ canProvisionDrive, campaigns,
 
     {layout === 'CARD' && <div className="grid gap-3 lg:grid-cols-2">
       {visibleCampaigns.map(campaign => <article key={campaign.id} className="rounded-2xl border border-rule bg-white p-4 shadow-panel">
-        <div className="flex items-start justify-between gap-3"><div><span className="font-mono text-xs font-black text-brand-600">{campaign.code}</span><h3 className="mt-1 text-sm font-black text-slate-900">{campaign.name}</h3><p className="mt-1 text-xs text-slate-500">{campaign.decisionNo}</p></div><span className="rounded-full bg-brand-50 px-2 py-1 text-xs font-black text-brand-600">{campaign.status}</span></div>
+        <div className="flex items-start justify-between gap-3"><div><span className="font-mono text-xs font-black text-brand-600">{campaign.code}</span><h3 className="mt-1 text-sm font-black text-slate-900">{campaign.name}</h3><p className="mt-1 text-xs text-slate-500">{campaign.decisionNo}</p></div><span className="rounded-full bg-brand-50 px-2 py-1 text-xs font-black text-brand-600">{campaignStatusLabel[campaign.status] || campaign.status}</span></div>
         <div className="mt-3 grid grid-cols-2 gap-2 text-xs text-slate-600"><span className="flex items-center gap-1"><CalendarRange className="h-3.5 w-3.5" />{campaign.startDate} – {campaign.endDate}</span><span className="flex items-center gap-1"><UsersRound className="h-3.5 w-3.5" />{campaign.members.length} thành viên</span></div>
         {campaign.description && <p className="mt-3 text-xs text-slate-600">{campaign.description}</p>}
         {campaign.driveLastError && <p className="mt-3 rounded-lg bg-red-50 px-2.5 py-2 text-xs font-semibold text-red-700">{campaign.driveLastError}</p>}

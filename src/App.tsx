@@ -15,6 +15,8 @@ import { LoginPage } from './components/auth/LoginPage';
 import { CodeChip, EmptyHint, SlaPill, WorkflowPill } from './components/common/StatusPill';
 import { QueueSearchCriteria, QueueSearchPanel, criteriaToQuery, emptySearchCriteria } from './components/portal/QueueSearchPanel';
 import { ScopeSummaryTabs, SummaryScope } from './components/portal/ScopeSummaryTabs';
+import { MyWorkList } from './components/portal/MyWorkList';
+import { AppRoute, parseRoute, routeToPath, surfaceTitles } from './lib/app-route';
 import { clearStagedImportSession } from './services/staged-import-retry';
 import { clearGridDrafts } from './services/grid-drafts';
 
@@ -47,6 +49,8 @@ export const App: React.FC = () => {
   const [draftCriteria, setDraftCriteria] = useState<QueueSearchCriteria>(() => emptySearchCriteria());
   const [hasSearched, setHasSearched] = useState(false);
   const [summaryScope, setSummaryScope] = useState<SummaryScope>('SCOPE');
+  /** Mặc định mở thẳng việc đang chờ mình; kết quả tìm kiếm chỉ hiện khi người dùng chủ động tìm. */
+  const [listView, setListView] = useState<'WORK' | 'RESULTS'>('WORK');
   const [orgUnits, setOrgUnits] = useState<OrgUnit[]>([]);
   const [findings, setFindings] = useState<Finding[]>([]);
   const [findingsTotal, setFindingsTotal] = useState(0);
@@ -160,7 +164,10 @@ export const App: React.FC = () => {
       rememberFacetValues(findingsResult.items);
       // Chỉ lần tìm do người dùng chủ động mới kéo tab sang chuyên đề. Làm mới sau một thao tác ghi
       // thì giữ nguyên tab đang đọc — nhảy tab dưới chân người dùng là một cách đánh mất ngữ cảnh.
-      if (options.focusCampaignTab) setSummaryScope('CAMPAIGN');
+      if (options.focusCampaignTab) {
+        setSummaryScope('CAMPAIGN');
+        setListView('RESULTS');
+      }
     } catch (reason) {
       if (token !== searchToken.current) return;
       setLoadError(reason instanceof Error ? reason.message : 'Không thể tải danh sách hồ sơ.');
@@ -253,7 +260,7 @@ export const App: React.FC = () => {
       }
     } catch (reason) {
       const message = reason instanceof ApiError && reason.code === 'STATE_MERGE_CONFLICT'
-        ? 'Dữ liệu vừa được cập nhật ở phiên khác. Hãy tải lại trang rồi thử lại.'
+        ? 'Có người vừa sửa dữ liệu này ở phiên khác. Tải lại trang rồi làm lại.'
         : reason instanceof Error ? reason.message : 'Không thể tải dữ liệu.';
       setLoadError(message);
       // Bootstrap failure must not send an already authenticated user back to LoginPage. The
@@ -329,6 +336,10 @@ export const App: React.FC = () => {
         clearGridDrafts(sessionStorage, currentUser.id);
       }
       setCurrentUser(null);
+      urlSyncStarted.current = false;
+      firstUrlSync.current = true;
+      setUrlSyncReady(false);
+      window.history.replaceState(null, '', '/');
       setAdminCatalogLoaded(false);
       setUsers([]);
       setFindings([]);
@@ -336,6 +347,7 @@ export const App: React.FC = () => {
       setDashboard(null);
       setCampaignDashboard(null);
       setHasSearched(false);
+      setListView('WORK');
       setCriteria(emptySearchCriteria());
       setDraftCriteria(emptySearchCriteria());
       setSummaryScope('SCOPE');
@@ -354,7 +366,7 @@ export const App: React.FC = () => {
     event.preventDefault();
     try {
       await api.changePassword({ currentPassword: currentPassword || undefined, password: newPassword });
-      setPasswordMessage('Đã đổi mật khẩu. Vui lòng đăng nhập lại.');
+      setPasswordMessage('Đã đổi mật khẩu. Đăng nhập lại bằng mật khẩu mới.');
       setCurrentPassword(''); setNewPassword('');
       setTimeout(() => { setPasswordModalOpen(false); setPasswordMessage(null); logout(); }, 1200);
     } catch (error) { setPasswordMessage(error instanceof Error ? error.message : 'Không thể đổi mật khẩu.'); }
@@ -448,6 +460,21 @@ export const App: React.FC = () => {
     window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
+  /** Mở một hồ sơ theo mã: lấy hồ sơ đó rồi lấy cả các mã lỗi cùng khách hàng để trang chi tiết gộp chung. */
+  const openFindingById = async (findingId: string) => {
+    try {
+      setQueueLoading(true);
+      setLoadError(null);
+      const finding = await api.getFindingById(findingId);
+      const customerCase = await api.getCustomerCase(finding.cif, finding.branchCode);
+      openCase(customerCase.findings.length ? customerCase.findings : [finding], findingId);
+    } catch (reason) {
+      setLoadError(reason instanceof Error ? reason.message : 'Không thể mở hồ sơ.');
+    } finally {
+      setQueueLoading(false);
+    }
+  };
+
   const openWorkspaceTarget = async (target: WorkspaceTarget) => {
     if (target.targetType === 'CUSTOMER' && target.cif && target.branchCode) {
       try {
@@ -481,6 +508,54 @@ export const App: React.FC = () => {
     setSelectedCase(null);
     setSelectedFindingId(undefined);
   };
+
+  // Mỗi màn hình có một đường dẫn riêng (/ho-so/<mã>, /bao-cao, ...), nên F5 giữ nguyên vị trí, nút
+  // Quay lại của trình duyệt đi đúng chỗ và gửi được liên kết một hồ sơ cho đồng nghiệp.
+  const urlSyncStarted = React.useRef(false);
+  const firstUrlSync = React.useRef(true);
+  const baseTitle = React.useRef(document.title);
+  const [urlSyncReady, setUrlSyncReady] = useState(false);
+
+  const applyRoute = React.useCallback(async (route: AppRoute | null) => {
+    const target: AppRoute = route ?? { surface: 'CASES' };
+    if (target.findingId) {
+      setSurface('CASES');
+      await openFindingById(target.findingId);
+      return;
+    }
+    const allowed = target.surface === 'IMPORT' ? canImport : target.surface === 'ADMIN' ? canConfigureCatalog : true;
+    setSurface(allowed ? target.surface : 'CASES');
+    setSelectedCase(null);
+    setSelectedFindingId(undefined);
+  }, [canImport, canConfigureCatalog]);
+
+  useEffect(() => {
+    if (!currentUser || urlSyncStarted.current) return;
+    urlSyncStarted.current = true;
+    void applyRoute(parseRoute(window.location.pathname)).finally(() => setUrlSyncReady(true));
+  }, [currentUser, applyRoute]);
+
+  useEffect(() => {
+    if (!currentUser || !urlSyncReady) return;
+    const path = routeToPath({ surface, findingId: surface === 'CASES' && selectedCase ? selectedFindingId : undefined });
+    if (window.location.pathname !== path) {
+      // Lần đồng bộ đầu chỉ chuẩn hóa địa chỉ đang mở, không thêm một bước vào lịch sử.
+      if (firstUrlSync.current) window.history.replaceState(null, '', path);
+      else window.history.pushState(null, '', path);
+    }
+    firstUrlSync.current = false;
+  }, [currentUser, urlSyncReady, surface, selectedCase, selectedFindingId]);
+
+  useEffect(() => {
+    if (!currentUser) return;
+    const onPopState = () => { void applyRoute(parseRoute(window.location.pathname)); };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [currentUser, applyRoute]);
+
+  useEffect(() => {
+    document.title = currentUser ? `${surfaceTitles[surface]} | Audit Monitoring` : baseTitle.current;
+  }, [currentUser, surface]);
 
   const legacyUser: LegacyUserProfile | null = currentUser ? {
     id: currentUser.id,
@@ -524,7 +599,7 @@ export const App: React.FC = () => {
         </div>
       </header>
 
-      {passwordModalOpen && <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/70 p-4"><form onSubmit={changePassword} className="w-full max-w-md space-y-4 rounded-2xl bg-white p-6 shadow-2xl"><div className="flex items-center justify-between"><h2 className="text-base font-bold">Đổi mật khẩu</h2><button type="button" onClick={() => { setPasswordModalOpen(false); setPasswordMessage(null); }} aria-label="Đóng" className="text-slate-500">×</button></div><p className="text-xs text-slate-500">Mật khẩu mới tối thiểu 12 ký tự. Sau khi đổi, phiên hiện tại sẽ kết thúc để đăng nhập lại.</p>{passwordMessage && <div role="alert" className="rounded-lg bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">{passwordMessage}</div>}<input type="password" autoComplete="current-password" value={currentPassword} onChange={event => setCurrentPassword(event.target.value)} placeholder="Mật khẩu hiện tại (bắt buộc ở local)" className="min-h-11 w-full rounded-xl border border-rule px-3 text-sm" /><input type="password" autoComplete="new-password" minLength={12} required value={newPassword} onChange={event => setNewPassword(event.target.value)} placeholder="Mật khẩu mới" className="min-h-11 w-full rounded-xl border border-rule px-3 text-sm" /><button type="submit" className="min-h-11 w-full rounded-xl bg-brand-500 text-sm font-bold text-white">Lưu mật khẩu</button></form></div>}
+      {passwordModalOpen && <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/70 p-4"><form onSubmit={changePassword} className="w-full max-w-md space-y-4 rounded-2xl bg-white p-6 shadow-2xl"><div className="flex items-center justify-between"><h2 className="text-base font-bold">Đổi mật khẩu</h2><button type="button" onClick={() => { setPasswordModalOpen(false); setPasswordMessage(null); }} aria-label="Đóng" className="text-slate-500">×</button></div><p className="text-xs text-slate-500">Mật khẩu mới dài ít nhất 12 ký tự. Đổi xong bạn sẽ phải đăng nhập lại.</p>{passwordMessage && <div role="alert" className="rounded-lg bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">{passwordMessage}</div>}<input type="password" autoComplete="current-password" value={currentPassword} onChange={event => setCurrentPassword(event.target.value)} required placeholder="Mật khẩu hiện tại" className="min-h-11 w-full rounded-xl border border-rule px-3 text-sm" /><input type="password" autoComplete="new-password" minLength={12} required value={newPassword} onChange={event => setNewPassword(event.target.value)} placeholder="Mật khẩu mới" className="min-h-11 w-full rounded-xl border border-rule px-3 text-sm" /><button type="submit" className="min-h-11 w-full rounded-xl bg-brand-500 text-sm font-bold text-white">Lưu mật khẩu</button></form></div>}
 
       <main className={surface === 'CASES' ? 'w-full' : 'mx-auto max-w-[1480px] space-y-5 px-3 py-4 sm:px-6 sm:py-6'}>
         {/* The case surface renders edge-to-edge, so these two banners carry their own gutter
@@ -565,9 +640,9 @@ export const App: React.FC = () => {
                   <div className="min-w-0">
                     <h1 className="truncate text-base font-black tracking-tight text-slate-900">{activeChannel?.name || 'Hồ sơ khách hàng'}</h1>
                     <p data-numeric className="mt-0.5 truncate text-xs text-slate-500">
-                      {hasSearched
+                      {hasSearched && listView === 'RESULTS'
                         ? `${customerCases.length} khách hàng · ${visibleFindings.length} mã lỗi đang hiển thị${hasMoreFindings ? ` · đã tải ${findings.length}/${findingsTotal}` : ''}`
-                        : 'Chọn chuyên đề và điều kiện để bắt đầu'}
+                        : `${workQueue.actionable.length} hồ sơ chờ bạn xử lý`}
                     </p>
                   </div>
                 </div>
@@ -599,11 +674,10 @@ export const App: React.FC = () => {
 
           {/* Danh sách chỉ tồn tại sau lần tìm kiếm đầu tiên. Trước khi đó không có bảng rỗng, không
               có spinner, và quan trọng nhất là không có request nào được gửi đi. */}
-          {!hasSearched ? <EmptyHint
-            icon={Search}
-            title="Chưa tải danh sách khách hàng"
-            hint="Chọn chuyên đề rồi bấm 'Tìm kiếm'."
-          /> : <section className={`overflow-hidden rounded-2xl border border-rule bg-white shadow-panel transition-opacity ${queueLoading ? 'opacity-60' : ''}`}>
+          {hasSearched && <div role="tablist" aria-label="Danh sách hồ sơ" className="flex gap-1 border-b border-rule">
+            {([['WORK', `Chờ bạn xử lý (${workQueue.actionable.length})`], ['RESULTS', `Kết quả tìm kiếm (${findingsTotal})`]] as const).map(([key, label]) => <button key={key} type="button" role="tab" aria-selected={listView === key} onClick={() => setListView(key)} className={`-mb-px min-h-11 border-b-2 px-4 text-sm font-bold ${listView === key ? 'border-brand-500 text-brand-700' : 'border-transparent text-slate-500 hover:text-slate-800'}`}>{label}</button>)}
+          </div>}
+          {(!hasSearched || listView === 'WORK') ? <MyWorkList items={workQueue.actionable} loading={bootstrapping} onOpen={finding => void openFindingById(finding.id)} /> : <section className={`overflow-hidden rounded-2xl border border-rule bg-white shadow-panel transition-opacity ${queueLoading ? 'opacity-60' : ''}`}>
             {/* Chỉ còn dải chip trạng thái. Ô tìm và phễu lọc từng nằm ở đây đã bị gỡ: điều kiện lọc
                 nay do khung tìm kiếm phía trên đảm nhiệm, và hai lớp lọc chồng nhau chỉ khiến người
                 dùng phải nhớ mình đã thu hẹp danh sách ở chỗ nào. */}
@@ -671,8 +745,8 @@ export const App: React.FC = () => {
               icon={Search}
               title={findings.length ? 'Không có hồ sơ ở tình trạng này' : 'Không có hồ sơ nào khớp điều kiện tìm kiếm'}
               hint={findings.length
-                ? 'Chọn chip "Tất cả" để xem lại toàn bộ hồ sơ vừa tải.'
-                : 'Mở khung tìm kiếm phía trên và bỏ bớt điều kiện.'}
+                ? 'Bấm "Tất cả" để xem lại mọi hồ sơ đã tải.'
+                : 'Bỏ bớt điều kiện ở khung tìm kiếm phía trên.'}
             />}
             </>}
 
@@ -682,7 +756,7 @@ export const App: React.FC = () => {
                   chip là câu trả lời một phần. Nói thẳng ra thay vì để nó trông như kết quả đầy đủ. */}
               <span data-numeric className="text-xs font-semibold text-slate-600">
                 Đã tải {findings.length} / {findingsTotal} mã lỗi
-                {filter !== 'ALL' && <span className="text-warn"> · chip trạng thái chỉ áp dụng trên phần đã tải</span>}
+                {filter !== 'ALL' && <span className="text-warn"> · bộ lọc tình trạng chỉ áp dụng cho phần đã tải</span>}
               </span>
               <button type="button" onClick={() => void loadMoreFindings()} disabled={loadingMore} className="inline-flex min-h-9 items-center gap-2 rounded-xl border border-brand-200 bg-white px-3.5 text-xs font-bold text-brand-600 shadow-panel transition-colors hover:border-brand-500 disabled:opacity-50">
                 {loadingMore && <span aria-hidden className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-brand-200 border-t-brand-500" />}

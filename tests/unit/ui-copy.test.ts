@@ -19,8 +19,17 @@ const activeUiFiles = [
   'src/components/admin/OrganizationManager.tsx',
   'src/components/admin/UserManager.tsx',
   'src/components/admin/ButtonPermissionMatrix.tsx',
-  'src/components/admin/SlaEscalationConfig.tsx',
   'src/components/admin/AuditTrailViewer.tsx',
+  'src/components/admin/SecuritySettingsPanel.tsx',
+  'src/components/admin/SavedReportsManager.tsx',
+  'src/components/admin/HandoverDialog.tsx',
+  'src/components/admin/UserPasswordModal.tsx',
+  'src/components/admin/UserProfileEditModal.tsx',
+  'src/components/admin/campaigns/CampaignManager.tsx',
+  'src/components/admin/report-types/FormSchemaEditor.tsx',
+  'src/components/auth/LoginPage.tsx',
+  'src/components/portal/MyWorkList.tsx',
+  'src/components/common/ConfirmDialog.tsx',
 ] as const;
 
 describe('AuditBGS UI copy', () => {
@@ -78,11 +87,33 @@ describe('AuditBGS UI copy', () => {
       'Hủy Bỏ',
       'Khối Nội bộ → Nhóm',
       'Mỗi nhóm có Thành viên',
+      'Quét secret',
+      'worker nền',
+      'Vui lòng',
+      'staging',
+      'endpoint:',
+      'canvas 2D',
+      'Danh sách nền',
+      'Dữ liệu vừa được cập nhật',
     ];
 
     for (const copy of bannedCopy) {
       expect(combinedSource, `Không được hiển thị: ${copy}`).not.toContain(copy);
     }
+  });
+
+  it('không dùng hộp thoại của trình duyệt cho xác nhận và thông báo', () => {
+    const offenders = [
+      ...activeUiFiles,
+      'src/components/admin/DynamicChannelManager.tsx',
+    ]
+      .filter(relativePath => existsSync(resolve(root, relativePath)))
+      .filter(relativePath => /window\.confirm\(|\balert\(/.test(source(relativePath)));
+    expect(offenders, 'Dùng useConfirm hoặc banner thông báo thay cho confirm/alert').toEqual([]);
+  });
+
+  it('nhãn chính sách xác thực không dùng dấu gạch dài', () => {
+    expect(source('shared/contracts/auth.ts')).toContain("DISABLED: 'Tắt, không yêu cầu mã'");
   });
 
   it('không hiển thị mã kỹ thuật trong trình tạo báo cáo', () => {
