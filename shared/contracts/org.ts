@@ -26,7 +26,7 @@ export const CreateOrgUnitSchema = z.object({
   parentId: z.string().min(1).optional(),
   leaderUserId: z.string().min(1).optional(),
   isActive: z.boolean().default(true),
-  metadata: z.record(z.any()).optional(),
+  metadata: z.record(z.string(), z.any()).optional(),
 });
 
 export type CreateOrgUnitDTO = z.infer<typeof CreateOrgUnitSchema>;
@@ -37,7 +37,7 @@ export const UpdateOrgUnitSchema = z.object({
   parentId: z.string().trim().min(1).nullable().optional(),
   leaderUserId: z.string().trim().min(1).nullable().optional(),
   isActive: z.boolean().optional(),
-  metadata: z.record(z.any()).nullable().optional(),
+  metadata: z.record(z.string(), z.any()).nullable().optional(),
   expectedUpdatedAt: z.string().datetime(),
 }).refine(value => Object.keys(value).some(key => key !== 'expectedUpdatedAt'), {
   message: 'Cần có ít nhất một thay đổi cho đơn vị.',

@@ -15,14 +15,14 @@ try {
   await page.getByRole('button', { name: 'Tạo loại báo cáo', exact: true }).click();
   await page.getByRole('button', { name: /Biểu mẫu/ }).click();
   const cms = page.getByTestId('report-form-cms');
-  await cms.getByText('Thư viện block', { exact: true }).waitFor();
+  await cms.getByText('Thư viện khối', { exact: true }).waitFor();
   await cms.getByText('Khung mẫu báo cáo', { exact: true }).waitFor();
 
   const sample = path.resolve('data/drive_storage/AUDIT_BGS/2026/Cụm_Tây_Nguyên/CN_635/10482910_TD01_01/drive_09780d3e-e4ad-4936-a0dd-42b96c861ed5_crm-template-customers.xlsx');
   await cms.locator('input[type="file"]').setInputFiles(sample);
   await cms.getByText(/Đã tạo từ/).waitFor();
   assert.ok(await cms.getByText(/dòng tiêu đề/).count() > 0);
-  assert.ok(await cms.getByText(/block · \d+ trường/).count() > 0);
+  assert.ok(await cms.getByText(/\d+ khối · \d+ trường/).count() > 0);
 
   await cms.getByLabel('Màn hình người dùng').selectOption('EXCEL_GRID');
   await cms.getByLabel('Cho phép đính kèm').uncheck();
@@ -33,7 +33,7 @@ try {
   await page.screenshot({ path: desktopScreenshot, fullPage: true });
 
   await cms.getByRole('button', { name: 'Đoạn hướng dẫn', exact: true }).click();
-  await cms.getByLabel(/Nội dung block/).last().fill('Hướng dẫn nhập dữ liệu từ mẫu Excel.');
+  await cms.getByLabel(/Nội dung khối/).last().fill('Hướng dẫn nhập dữ liệu từ mẫu Excel.');
   await page.setViewportSize({ width: 375, height: 812 });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false, 'CMS form không được tràn ngang ở 375px');
   const mobileScreenshot = path.resolve('tests/e2e/artifacts/report-form-preview-mobile-375.png');

@@ -444,7 +444,8 @@ export const ReportPresentationOptionsSchema = z.object({
   title: z.string().trim().max(150).optional(),
   /** Đổi tên cột đầu tiên (trường ở vùng Hàng). */
   rowLabel: z.string().trim().max(60).optional(),
-  metrics: z.record(ReportMetricKeySchema, ReportMetricFormatSchema).default({}),
+  // partialRecord: người dùng chỉ đặt định dạng cho vài chỉ số; z.record với khóa enum bắt buộc đủ mọi khóa.
+  metrics: z.partialRecord(ReportMetricKeySchema, ReportMetricFormatSchema).default({}),
 });
 export type ReportPresentationOptions = z.infer<typeof ReportPresentationOptionsSchema>;
 

@@ -26,7 +26,7 @@ thiếu mã lỗi                     201 VALIDATED_WITH_ERRORS errorCode:too_sm
 thiếu tiêu đề lỗi                201 VALIDATED_WITH_ERRORS errorTitle:too_small
 dư nợ âm                         201 VALIDATED_WITH_ERRORS exposureAmount:too_small
 dư nợ là chữ                     201 VALIDATED_WITH_ERRORS exposureAmount:invalid_type
-ngày kiểm toán sai định dạng     201 VALIDATED_WITH_ERRORS auditDate:invalid_string, auditDate:custom
+ngày kiểm toán sai định dạng     201 VALIDATED_WITH_ERRORS auditDate:invalid_format, auditDate:custom
 ngày kiểm toán không có thật     201 VALIDATED_WITH_ERRORS auditDate:custom
 thiếu mã chi nhánh               201 VALIDATED_WITH_ERRORS branchCode:too_small
 

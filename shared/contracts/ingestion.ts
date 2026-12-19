@@ -89,7 +89,7 @@ export const WebFormFindingSchema = z.object({
   officerName: z.string().optional(),
   deptHeadName: z.string().optional(),
   inspectorName: z.string().optional(),
-  customPayload: z.record(z.any()).optional(),
+  customPayload: z.record(z.string(), z.any()).optional(),
 });
 export type WebFormFindingDTO = z.infer<typeof WebFormFindingSchema>;
 
@@ -112,7 +112,7 @@ export type BulkFindingImportDTO = z.infer<typeof BulkFindingImportSchema>;
 export const StageFindingImportSchema = z.object({
   sourceFileName: z.string().trim().min(1).max(255),
   sourceType: z.enum(['XLSX', 'ZIP_XLSX', 'CLIPBOARD', 'DOCX', 'PDF', 'API_BULK', 'WEB_FORM']).default('API_BULK'),
-  rows: z.array(z.record(z.unknown())).min(1).max(5000),
+  rows: z.array(z.record(z.string(), z.unknown())).min(1).max(5000),
 });
 export type StageFindingImportDTO = z.infer<typeof StageFindingImportSchema>;
 

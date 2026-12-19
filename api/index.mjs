@@ -358,7 +358,7 @@ var init_org = __esm({
       parentId: z4.string().min(1).optional(),
       leaderUserId: z4.string().min(1).optional(),
       isActive: z4.boolean().default(true),
-      metadata: z4.record(z4.any()).optional()
+      metadata: z4.record(z4.string(), z4.any()).optional()
     });
     UpdateOrgUnitSchema = z4.object({
       code: z4.string().trim().min(1).max(50).optional(),
@@ -366,7 +366,7 @@ var init_org = __esm({
       parentId: z4.string().trim().min(1).nullable().optional(),
       leaderUserId: z4.string().trim().min(1).nullable().optional(),
       isActive: z4.boolean().optional(),
-      metadata: z4.record(z4.any()).nullable().optional(),
+      metadata: z4.record(z4.string(), z4.any()).nullable().optional(),
       expectedUpdatedAt: z4.string().datetime()
     }).refine((value) => Object.keys(value).some((key) => key !== "expectedUpdatedAt"), {
       message: "C\u1EA7n c\xF3 \xEDt nh\u1EA5t m\u1ED9t thay \u0111\u1ED5i cho \u0111\u01A1n v\u1ECB."
@@ -750,7 +750,7 @@ var init_ingestion = __esm({
       officerName: z10.string().optional(),
       deptHeadName: z10.string().optional(),
       inspectorName: z10.string().optional(),
-      customPayload: z10.record(z10.any()).optional()
+      customPayload: z10.record(z10.string(), z10.any()).optional()
     });
     BulkFindingImportSchema = z10.object({
       sourceFileName: z10.string().trim().min(1).max(255),
@@ -768,7 +768,7 @@ var init_ingestion = __esm({
     StageFindingImportSchema = z10.object({
       sourceFileName: z10.string().trim().min(1).max(255),
       sourceType: z10.enum(["XLSX", "ZIP_XLSX", "CLIPBOARD", "DOCX", "PDF", "API_BULK", "WEB_FORM"]).default("API_BULK"),
-      rows: z10.array(z10.record(z10.unknown())).min(1).max(5e3)
+      rows: z10.array(z10.record(z10.string(), z10.unknown())).min(1).max(5e3)
     });
     CommitStagedFindingImportSchema = z10.object({
       maxRows: z10.coerce.number().int().min(1).max(1e3).default(250),
@@ -1145,7 +1145,8 @@ var init_dashboards = __esm({
       title: z12.string().trim().max(150).optional(),
       /** Đổi tên cột đầu tiên (trường ở vùng Hàng). */
       rowLabel: z12.string().trim().max(60).optional(),
-      metrics: z12.record(ReportMetricKeySchema, ReportMetricFormatSchema).default({})
+      // partialRecord: người dùng chỉ đặt định dạng cho vài chỉ số; z.record với khóa enum bắt buộc đủ mọi khóa.
+      metrics: z12.partialRecord(ReportMetricKeySchema, ReportMetricFormatSchema).default({})
     });
     ReportExportSectionSchema = z12.enum(["design", "detail"]);
     ReportExportRequestSchema = z12.object({

@@ -283,7 +283,7 @@ Làm theo kiểu "cây đa bóp nghẹt": `server` Rust đứng trước, route 
 | D3 | Dữ liệu thật có được đặt trên máy cá nhân không? | Có, nhưng mã hóa, có sao lưu và có nhật ký chuỗi băm | Nếu chính sách cấm: bản local chỉ chạy dữ liệu mẫu. |
 | D4 | Có cần ký số bộ cài không (cần chứng chỉ mua)? | Có; không ký thì SmartScreen cảnh báo người dùng | Ảnh hưởng ngân sách và thời điểm phát hành. |
 | D5 | Có đi tiếp R4 (thay Node bằng Rust) không? | Quyết định ở cổng sau R3 bằng số đo | Nếu không: giữ lõi Rust cho bản local và máy chủ Node cho đám mây, chấp nhận hai codebase miền. |
-| D6 | Nâng zod 3 lên 4 cùng Pha 2 hay riêng? | Riêng, trước Pha 2 | Hợp đồng OpenAPI nên sinh sau khi nâng. |
+| D6 | Nâng zod 3 lên 4 cùng Pha 2 hay riêng? | Riêng, trước Pha 2 (đã làm) | Hợp đồng OpenAPI nên sinh sau khi nâng. |
 
 ### Đã chốt
 
@@ -349,7 +349,7 @@ Một mục chỉ được đánh dấu xong khi có: diff, test chạy được
 |---|---|---|
 | Pha 0.1 CI | Đã chạy trên GitHub, lần đầu đỏ vì múi giờ | `.github/workflows/ci.yml`: job `verify` và job `dependency-audit` (không chặn). Lần chạy đầu (commit `3dd0c1d`) hỏng ở `tests/unit/sla.test.ts` vì máy GitHub chạy giờ UTC còn mã SLA tính "hôm nay" theo múi giờ của máy; đã ghim `TZ: Asia/Ho_Chi_Minh` cho job `verify`. Máy chủ Vercel cũng chạy UTC nên SLA ngoài thực tế lệch tối đa 7 giờ; đã ghim giờ Việt Nam trong mã (`server/src/business-timezone.ts`, nạp đầu tiên ở `app.ts` và `sla-worker.ts`), test bằng tiến trình con vì vitest chạy luồng phụ. Chờ deploy để có hiệu lực ở production. |
 | Pha 0.2 Biome hoặc ESLint | Chưa làm | Cần cài gói; hook install-guard chặn cài thẳng từ registry |
-| Pha 0.3 nâng gói có lỗ hổng | Chưa làm | `npm audit fix` bị lỗi nội bộ của npm; `npm update` bị install-guard chặn. Cần chạy luồng `npm pack`, quét, cài bản đã quét |
+| Pha 0.3 nâng gói có lỗ hổng | Làm một phần | Đã nâng zod 3.25 lên 4.6.7 (quét install-guard, cài từ tệp đã quét, chữ ký trùng registry). Đổi trong mã: `z.record` cần kiểu khóa (`z.string()`), `metrics` của báo cáo dùng `z.partialRecord`, mã lỗi nhập `invalid_string` thành `invalid_format` (golden I02 cập nhật). fastify 5.12.10 (vá 5 lỗ hổng high) bị install-guard chặn vì ký tự U+FE0F quanh dấu tích trong một tệp tài liệu, nhiều khả năng báo nhầm; cần người dùng duyệt trong terminal. Sau fastify còn fast-uri 4.2.4 hoặc 3.1.9 và semver 7.8.6 (đã quét, có biên nhận) |
 | Pha 0.4 baseline hiệu năng | Xong ở chế độ bộ nhớ, còn PostgreSQL thật | `npm run perf:workflow` đo bảy bước ở 0, 5.000, 20.000 hồ sơ, kết quả ở `docs/PERF_BASELINE_WORKFLOW.md`. Mọi lệnh ghi tốn bằng nhau và tăng tuyến tính: khoảng 5 ms, 410 ms, 1.720 ms. Đây là bằng chứng đo được cho N01 (ghi cả bản lưu mỗi lệnh). Chưa có số trên PostgreSQL thật |
 | Pha 0.5 Playwright cộng axe | Một phần | Có smoke điều hướng; chưa có axe |
 | Pha 1.1 `allowedActions` từ máy chủ (N03) | Xong | `WorkflowCommandService.allowedCommands` dùng chung luật với `validateTransition` (đã tách thành hàm không ném lỗi). Có trong danh sách, hồ sơ theo mã, hồ sơ khách hàng, việc chờ xử lý và phản hồi của 7 lệnh. Trang hồ sơ và bảng nhập liệu chỉ đọc danh sách này. Hệ quả: "Chờ bạn xử lý" không còn liệt kê hồ sơ mà người đó bấm vào cũng bị từ chối (cán bộ kiểm tra, hồ sơ đã giao người duyệt khác, lần giao tạm hết hạn) |
