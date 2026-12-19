@@ -13,6 +13,8 @@
     "typecheck": "tsc -b && tsc -p tsconfig.server.json",
     "build": "npm run typecheck && npm run build:vercel-function && vite build",
     "build:vercel-function": "node scripts/build-vercel-function.mjs",
+    "openapi": "tsx scripts/generate-openapi.ts",
+    "openapi:check": "tsx scripts/generate-openapi.ts --check",
     "security:preflight": "node scripts/security-preflight.mjs",
     "security:audit": "npm audit --audit-level=high",
     "perf:baseline": "tsx scripts/performance-baseline.ts",

@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { z } from 'zod';
 import type { PostgresPoolLike } from './postgres-state';
 import { withBackendTransaction } from './postgres-transaction';
 
@@ -15,6 +16,17 @@ export const DRAFT_LIMITS = {
   /** Nháp không ai sửa quá ngần này ngày thì bị dọn. */
   retentionDays: 90,
 } as const;
+
+/** Nhóm nháp trên đường dẫn. Đặt cạnh `DRAFT_SCOPES` để máy chủ và tài liệu OpenAPI dùng cùng một khai báo. */
+export const DraftScopeSchema = z.enum(DRAFT_SCOPES);
+
+/** Thân yêu cầu ghi nháp: khóa là mã ô, giá trị `null` là xóa nháp. */
+export const DraftChangesBodySchema = z.object({
+  drafts: z.record(
+    z.string().min(1).max(DRAFT_LIMITS.maxKeyLength).refine(key => key !== '__proto__', 'Khóa nháp không hợp lệ.'),
+    z.union([z.null(), z.object({ text: z.string().max(DRAFT_LIMITS.maxTextLength), updatedAt: z.string().datetime() })]),
+  ).refine(value => Object.keys(value).length <= DRAFT_LIMITS.maxPerScope, `Mỗi lần gửi tối đa ${DRAFT_LIMITS.maxPerScope} nháp.`),
+});
 
 export interface DraftEntry { text: string; updatedAt: string }
 /** `null` là xóa nháp. `updatedAt` là lúc người dùng sửa lần cuối trên máy của họ. */

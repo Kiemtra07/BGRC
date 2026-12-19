@@ -4083,10 +4083,11 @@ var init_auth_security_state = __esm({
 // server/src/repositories/user-drafts.ts
 import fs3 from "node:fs";
 import path4 from "node:path";
+import { z as z14 } from "zod";
 function cutoff(now) {
   return new Date(now.getTime() - DRAFT_LIMITS.retentionDays * 24 * 60 * 60 * 1e3).toISOString();
 }
-var DRAFT_SCOPES, DRAFT_LIMITS, UnavailableUserDraftStore, DraftStoreUnavailableError, FileUserDraftStore, PostgresUserDrafts;
+var DRAFT_SCOPES, DRAFT_LIMITS, DraftScopeSchema, DraftChangesBodySchema, UnavailableUserDraftStore, DraftStoreUnavailableError, FileUserDraftStore, PostgresUserDrafts;
 var init_user_drafts = __esm({
   "server/src/repositories/user-drafts.ts"() {
     "use strict";
@@ -4100,6 +4101,13 @@ var init_user_drafts = __esm({
       /** Nháp không ai sửa quá ngần này ngày thì bị dọn. */
       retentionDays: 90
     };
+    DraftScopeSchema = z14.enum(DRAFT_SCOPES);
+    DraftChangesBodySchema = z14.object({
+      drafts: z14.record(
+        z14.string().min(1).max(DRAFT_LIMITS.maxKeyLength).refine((key) => key !== "__proto__", "Kh\xF3a nh\xE1p kh\xF4ng h\u1EE3p l\u1EC7."),
+        z14.union([z14.null(), z14.object({ text: z14.string().max(DRAFT_LIMITS.maxTextLength), updatedAt: z14.string().datetime() })])
+      ).refine((value) => Object.keys(value).length <= DRAFT_LIMITS.maxPerScope, `M\u1ED7i l\u1EA7n g\u1EEDi t\u1ED1i \u0111a ${DRAFT_LIMITS.maxPerScope} nh\xE1p.`)
+    });
     UnavailableUserDraftStore = class {
       constructor(reason) {
         this.reason = reason;
@@ -6694,7 +6702,7 @@ import path6 from "node:path";
 import fastify from "fastify";
 import cors from "@fastify/cors";
 import multipart from "@fastify/multipart";
-import { z as z14 } from "zod";
+import { z as z15 } from "zod";
 function recordRequestMeasurement(request, statusCode) {
   const startedAt = requestStartedAt.get(request.id);
   requestStartedAt.delete(request.id);
@@ -8941,11 +8949,11 @@ async function commitStagedFindingImport(batchId, user, dto, options = {}) {
   return response;
 }
 async function runStagedImportBackgroundCheckpoint(payload) {
-  const parsed = z14.object({
-    batchId: z14.string().min(1),
-    userId: z14.string().min(1),
-    maxRows: z14.number().int().min(1).max(1e3),
-    checkpointRowNumber: z14.number().int().nonnegative()
+  const parsed = z15.object({
+    batchId: z15.string().min(1),
+    userId: z15.string().min(1),
+    maxRows: z15.number().int().min(1).max(1e3),
+    checkpointRowNumber: z15.number().int().nonnegative()
   }).parse(payload);
   const user = appUsers.find((item) => item.id === parsed.userId);
   if (!user) throw new HttpProblem(409, "IMPORT_BACKGROUND_USER_NOT_FOUND", "Kh\xF4ng t\xECm th\u1EA5y ng\u01B0\u1EDDi nh\u1EADp", "Worker kh\xF4ng th\u1EC3 x\u1EED l\xFD l\xF4 khi t\xE0i kho\u1EA3n ng\u01B0\u1EDDi nh\u1EADp kh\xF4ng c\xF2n t\u1ED3n t\u1EA1i.");
@@ -9310,7 +9318,7 @@ async function startServer() {
     process.exit(1);
   }
 }
-var app, allowedOrigins, API_CONTENT_SECURITY_POLICY, requestStartedAt, requestMeasurements, REQUEST_MEASUREMENT_LIMIT, lastSuccessfulSlaRunAt, internalSlaPath, internalOutboxPath, isEvidenceScanCallbackPath, publicPaths, requestUsers, requestSessions, idempotencyRequests, authSessionStore, sessionBackend, supabaseAuthAdapter, unsafeHttpMethods, CSRF_COOKIE, CSRF_HEADER, CSRF_TOKEN_TTL_SECONDS, STEP_UP_TTL_MS, OIDC_STATE_COOKIE, OIDC_STATE_TTL_SECONDS, orgUnits, appUsers, localCredentialDirectory, seedUserDirectory, auditCampaigns, defaultSlaConfig, wholeNumberAtLeast, reportChannels, findings, workflowEvents, pendingWorkflowEvents, evidences, importBatches, stagingRows, pendingEvidenceUploads, slaExtensions, reportDefinitions, dashboardDefinitions, REPORT_EXPORT_MAX_ROWS, DEFAULT_REPORT_EXPORT_FIELDS, DEFAULT_REPORT_FILTER_FIELDS, DEFAULT_REPORT_METRICS, reportCatalogConfiguration, securitySettings, idempotencyRecords, findingFollows, workspaceAccepted, workspaceWatchTargets, reportChannelVersions, authSessions, authenticatorCredentials, googleDriveOAuthCredential, securityEvents, pendingSecurityEvents, SECURITY_EVENT_RETENTION, loginAttempts, usedTotpCounters, recoveryCodeSets, DEMO_SEED_ENABLED, DEMO_SEED_IDS, credentialDirectory, unknownUserPasswordHash, stateRepository, workflowEventLedger, securityEventLedger, postgresAuthSecurityState, postgresAuthSessions, usesSessionTable, postgresOutbox, findingRecords, findingsReadPath, usesPostgresIdempotency, idempotencyStore, hydratedState, repositoryHydrationBaseline, channelSlaBackfilled, STARTER_FORM_TEMPLATES, durableState, runtimeStateGate, runtimeRequestReleases, LOGIN_FAILURE_LIMIT, LOGIN_FAILURE_WINDOW_MS, LOGIN_LOCKOUT_MS, LOGIN_BURST_LIMIT, LOGIN_BURST_WINDOW_MS, loginBurstWindowStartedAt, loginBurstCount, mfaAttemptKey, reauthAttemptKey, TOTP_REPLAY_RETENTION_STEPS, reportFieldAccessors, workflowStatusLabels, slaStatusLabels, REDACTED_DIAGNOSTIC, userDraftStore, DraftScopeSchema, DraftChangesBodySchema, catalogManagerRoles, HANDOVER_INELIGIBLE_MESSAGE, handoverStageLabels, PORT;
+var app, allowedOrigins, API_CONTENT_SECURITY_POLICY, requestStartedAt, requestMeasurements, REQUEST_MEASUREMENT_LIMIT, lastSuccessfulSlaRunAt, internalSlaPath, internalOutboxPath, isEvidenceScanCallbackPath, publicPaths, requestUsers, requestSessions, idempotencyRequests, authSessionStore, sessionBackend, supabaseAuthAdapter, unsafeHttpMethods, CSRF_COOKIE, CSRF_HEADER, CSRF_TOKEN_TTL_SECONDS, STEP_UP_TTL_MS, OIDC_STATE_COOKIE, OIDC_STATE_TTL_SECONDS, orgUnits, appUsers, localCredentialDirectory, seedUserDirectory, auditCampaigns, defaultSlaConfig, wholeNumberAtLeast, reportChannels, findings, workflowEvents, pendingWorkflowEvents, evidences, importBatches, stagingRows, pendingEvidenceUploads, slaExtensions, reportDefinitions, dashboardDefinitions, REPORT_EXPORT_MAX_ROWS, DEFAULT_REPORT_EXPORT_FIELDS, DEFAULT_REPORT_FILTER_FIELDS, DEFAULT_REPORT_METRICS, reportCatalogConfiguration, securitySettings, idempotencyRecords, findingFollows, workspaceAccepted, workspaceWatchTargets, reportChannelVersions, authSessions, authenticatorCredentials, googleDriveOAuthCredential, securityEvents, pendingSecurityEvents, SECURITY_EVENT_RETENTION, loginAttempts, usedTotpCounters, recoveryCodeSets, DEMO_SEED_ENABLED, DEMO_SEED_IDS, credentialDirectory, unknownUserPasswordHash, stateRepository, workflowEventLedger, securityEventLedger, postgresAuthSecurityState, postgresAuthSessions, usesSessionTable, postgresOutbox, findingRecords, findingsReadPath, usesPostgresIdempotency, idempotencyStore, hydratedState, repositoryHydrationBaseline, channelSlaBackfilled, STARTER_FORM_TEMPLATES, durableState, runtimeStateGate, runtimeRequestReleases, LOGIN_FAILURE_LIMIT, LOGIN_FAILURE_WINDOW_MS, LOGIN_LOCKOUT_MS, LOGIN_BURST_LIMIT, LOGIN_BURST_WINDOW_MS, loginBurstWindowStartedAt, loginBurstCount, mfaAttemptKey, reauthAttemptKey, TOTP_REPLAY_RETENTION_STEPS, reportFieldAccessors, workflowStatusLabels, slaStatusLabels, REDACTED_DIAGNOSTIC, userDraftStore, catalogManagerRoles, HANDOVER_INELIGIBLE_MESSAGE, handoverStageLabels, PORT;
 var init_app = __esm({
   async "server/src/app.ts"() {
     "use strict";
@@ -10682,7 +10690,7 @@ var init_app = __esm({
       return { user, expiresAt: new Date(Date.now() + session.expiresIn * 1e3).toISOString() };
     });
     app.post("/api/v1/auth/forgot-password", async (req, reply) => {
-      const body = z14.object({ email: z14.string().email(), redirectTo: z14.string().url().optional() }).parse(req.body);
+      const body = z15.object({ email: z15.string().email(), redirectTo: z15.string().url().optional() }).parse(req.body);
       assertLoginBurstAllowed(Date.now());
       if (process.env.AUTH_MODE !== "supabase" || !supabaseAuthAdapter) {
         return reply.code(204).send();
@@ -10741,13 +10749,6 @@ var init_app = __esm({
       return { user };
     });
     userDraftStore = stateRepository instanceof PostgresStateRepository ? await publicTableExists(pool, "user_drafts") ? new PostgresUserDrafts(pool) : new UnavailableUserDraftStore("Ch\u01B0a c\xF3 b\u1EA3ng user_drafts (migration 0133).") : new FileUserDraftStore(process.env.NODE_ENV === "test" ? void 0 : path6.join(process.cwd(), "data", "user-drafts.json"));
-    DraftScopeSchema = z14.enum(DRAFT_SCOPES);
-    DraftChangesBodySchema = z14.object({
-      drafts: z14.record(
-        z14.string().min(1).max(DRAFT_LIMITS.maxKeyLength).refine((key) => key !== "__proto__", "Kh\xF3a nh\xE1p kh\xF4ng h\u1EE3p l\u1EC7."),
-        z14.union([z14.null(), z14.object({ text: z14.string().max(DRAFT_LIMITS.maxTextLength), updatedAt: z14.string().datetime() })])
-      ).refine((value) => Object.keys(value).length <= DRAFT_LIMITS.maxPerScope, `M\u1ED7i l\u1EA7n g\u1EEDi t\u1ED1i \u0111a ${DRAFT_LIMITS.maxPerScope} nh\xE1p.`)
-    });
     app.get("/api/v1/me/drafts/:scope", async (req) => {
       const user = getCurrentUser(req);
       const scope = DraftScopeSchema.parse(req.params.scope);

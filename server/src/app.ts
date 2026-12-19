@@ -158,7 +158,7 @@ import { PostgresSecurityEventLedger } from './repositories/security-event-ledge
 import { decodeFindingListCursor, encodeFindingListCursor, PostgresFindingRecords } from './repositories/finding-records';
 import { PostgresAuthSecurityState } from './repositories/auth-security-state';
 import {
-  DRAFT_LIMITS, DRAFT_SCOPES, DraftStoreUnavailableError, FileUserDraftStore, PostgresUserDrafts, UnavailableUserDraftStore,
+  DRAFT_LIMITS, DRAFT_SCOPES, DraftChangesBodySchema, DraftScopeSchema, DraftStoreUnavailableError, FileUserDraftStore, PostgresUserDrafts, UnavailableUserDraftStore,
   type DraftChange, type UserDraftStore,
 } from './repositories/user-drafts';
 import { insertOutboxEvents, type EnqueueOutboxEvent, PostgresOutbox } from './repositories/outbox';
@@ -4022,14 +4022,6 @@ const userDraftStore: UserDraftStore = stateRepository instanceof PostgresStateR
     ? new PostgresUserDrafts(pool as unknown as PostgresPoolLike)
     : new UnavailableUserDraftStore('Chưa có bảng user_drafts (migration 0133).'))
   : new FileUserDraftStore(process.env.NODE_ENV === 'test' ? undefined : path.join(process.cwd(), 'data', 'user-drafts.json'));
-
-const DraftScopeSchema = z.enum(DRAFT_SCOPES);
-const DraftChangesBodySchema = z.object({
-  drafts: z.record(
-    z.string().min(1).max(DRAFT_LIMITS.maxKeyLength).refine(key => key !== '__proto__', 'Khóa nháp không hợp lệ.'),
-    z.union([z.null(), z.object({ text: z.string().max(DRAFT_LIMITS.maxTextLength), updatedAt: z.string().datetime() })]),
-  ).refine(value => Object.keys(value).length <= DRAFT_LIMITS.maxPerScope, `Mỗi lần gửi tối đa ${DRAFT_LIMITS.maxPerScope} nháp.`),
-});
 
 function draftStoreUnavailable(error: unknown): never {
   if (error instanceof DraftStoreUnavailableError) {
