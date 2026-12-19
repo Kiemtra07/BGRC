@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { BusinessLine, RiskLevel, WorkflowStatus, SlaStatus } from './common';
 import { EvidenceObject } from './evidence';
-import { WorkflowEvent } from './workflow';
+import { StageCommand, WorkflowEvent } from './workflow';
 
 export type FindingSubItemStatus = 'OPEN' | 'ACCEPTED' | 'RETURNED';
 
@@ -138,6 +138,12 @@ export interface Finding {
   dynamicPayload?: Record<string, any>;
   evidenceRequired?: boolean;
   presentationMode?: 'CASE_REVIEW' | 'EXCEL_GRID' | 'FORM_ONLY';
+
+  /**
+   * Lệnh chuyển bước người đang xem được làm ngay với hồ sơ này (máy chủ tính, theo vai trò, trạng
+   * thái và người được giao). Giao diện chỉ đọc danh sách này, không tự suy ra quyền.
+   */
+  allowedActions?: StageCommand[];
 
   // Sub-resources
   evidenceCount: number;

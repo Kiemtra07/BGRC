@@ -285,6 +285,19 @@ Chỉ làm khi có nhu cầu thật. Nền sẵn có: hồ sơ có `version`, l�
 | D5 | Có đi tiếp R4 (thay Node bằng Rust) không? | Quyết định ở cổng sau R3 bằng số đo | Nếu không: giữ lõi Rust cho bản local và máy chủ Node cho đám mây, chấp nhận hai codebase miền. |
 | D6 | Nâng zod 3 lên 4 cùng Pha 2 hay riêng? | Riêng, trước Pha 2 | Hợp đồng OpenAPI nên sinh sau khi nâng. |
 
+### Đã chốt
+
+- 19/12/2026, về luồng local (trả lời một phần D1 và D2): mọi nhóm quyền và mọi tài khoản đều dùng được bản local.
+- Bản local chạy luồng đầy đủ như bản đám mây, với cả tám vai trò: quản trị, giám sát, duyệt nội bộ, cán bộ kiểm tra, kiểm soát chi nhánh, lãnh đạo chi nhánh, cán bộ chi nhánh, chỉ xem. Không có chế độ rút gọn cho riêng một nhóm.
+- Hệ quả cho thiết kế:
+  - `core` Rust chỉ có một bộ luật vai trò, phạm vi và tuyến duyệt, dùng chung cho máy chủ và bản local.
+  - Lần chạy đầu tạo quản trị viên; sau đó quản trị viên tạo tài khoản cục bộ cho mọi nhóm.
+  - Màn quản trị người dùng, phạm vi và tuyến duyệt chạy trọn khi không có mạng.
+  - Bộ kịch bản vàng phủ đủ tám vai trò.
+- Chỗ cần xác nhận: "ai cũng dùng được" được hiểu là mọi nhóm đều vào dùng được bản local, không phải một người làm được mọi bước.
+- Các luật tách quyền giữ nguyên trong bản local: người nộp khác người duyệt, chặn tự duyệt, hồ sơ giao đúng người duyệt. Nếu ý định là nới các luật này thì cần nói rõ, vì nó đổi `core`.
+- D1 vẫn còn mở ở mục đích dùng (đào tạo và demo, làm ngoại tuyến rồi nộp lại, hay đơn vị nhỏ chạy độc lập), và D3 chưa trả lời.
+
 ## 8. Không làm
 
 - Không viết lại giao diện bằng Rust (Leptos, Yew, Dioxus). Webview của Tauri chạy React tốt; bỏ React là bỏ khoảng 13 nghìn dòng giao diện đã chỉnh cho tiếng Việt và khả năng truy cập, mà không đổi được gì cho người dùng.
@@ -302,7 +315,7 @@ Chỉ làm khi có nhu cầu thật. Nền sẵn có: hồ sơ có `version`, l�
 4. Kiểm `GoogleDriveViewerModal` còn được dùng không; bỏ `alert` giả (U04).
 5. Đo lại thời gian từng bước workflow ở 0, 5.000, 20.000 hồ sơ để có baseline cho Pha 2.
 6. Cài Visual Studio Build Tools và đổi sang toolchain MSVC để R0 không bị chặn.
-7. Trả lời D1 đến D3 (mục 7), vì chúng quyết định kích thước của R2 và R3.
+7. Trả lời D1 đến D3 (mục 7), vì chúng quyết định kích thước của R2 và R3. Đã trả lời một phần: mọi nhóm quyền và tài khoản dùng được bản local; còn lại mục đích dùng (D1) và D3.
 
 ## 10. Rủi ro chính
 
@@ -322,22 +335,26 @@ Một mục chỉ được đánh dấu xong khi có: diff, test chạy được
 
 ## 12. Tiến độ thực thi (cập nhật 19/12/2026)
 
-Đã chạy sau các thay đổi này: `npm run typecheck`, unit 431 test, integration 196 test, contract 3 test (đều qua), `vite build`, và `tests/e2e/navigation-routes-smoke.mjs` với bốn tài khoản thử nghiệm local (admin, kiểm soát chi nhánh, cán bộ chi nhánh, cán bộ kiểm tra). Chưa chạy: `npm run ci` đầy đủ, `ci.yml` trên GitHub, test trên PostgreSQL thật.
+Đã chạy sau các thay đổi này: `npm run typecheck`, unit 441 test, integration 202 test, contract 3 test (đều qua), `vite build`, và trên bản local: `navigation-routes-smoke.mjs` (cả bốn tài khoản thử nghiệm), `allowed-actions-smoke.mjs`, `import-special-case-permission-smoke.mjs`. Chưa chạy: `npm run ci` đầy đủ, `ci.yml` trên GitHub, test trên PostgreSQL thật. `tests/e2e/local-smoke.mjs` đang hỏng từ trước các thay đổi này: nó đếm 3 dòng khách hàng ngay sau đăng nhập, trong khi danh sách chỉ hiện sau khi bấm Tìm kiếm.
 
 | Mục | Trạng thái | Ghi chú |
 |---|---|---|
 | Pha 0.1 CI | Đã viết, chưa chạy trên GitHub | `.github/workflows/ci.yml`: job `verify` và job `dependency-audit` (không chặn) |
 | Pha 0.2 Biome hoặc ESLint | Chưa làm | Cần cài gói; hook install-guard chặn cài thẳng từ registry |
 | Pha 0.3 nâng gói có lỗ hổng | Chưa làm | `npm audit fix` bị lỗi nội bộ của npm; `npm update` bị install-guard chặn. Cần chạy luồng `npm pack`, quét, cài bản đã quét |
-| Pha 0.4 baseline hiệu năng | Chưa làm | |
+| Pha 0.4 baseline hiệu năng | Xong ở chế độ bộ nhớ, còn PostgreSQL thật | `npm run perf:workflow` đo bảy bước ở 0, 5.000, 20.000 hồ sơ, kết quả ở `docs/PERF_BASELINE_WORKFLOW.md`. Mọi lệnh ghi tốn bằng nhau và tăng tuyến tính: khoảng 5 ms, 410 ms, 1.720 ms. Đây là bằng chứng đo được cho N01 (ghi cả bản lưu mỗi lệnh). Chưa có số trên PostgreSQL thật |
 | Pha 0.5 Playwright cộng axe | Một phần | Có smoke điều hướng; chưa có axe |
-| Pha 1.1 `allowedActions` từ máy chủ (N03) | Chưa làm | Cần sửa hợp đồng API |
+| Pha 1.1 `allowedActions` từ máy chủ (N03) | Xong | `WorkflowCommandService.allowedCommands` dùng chung luật với `validateTransition` (đã tách thành hàm không ném lỗi). Có trong danh sách, hồ sơ theo mã, hồ sơ khách hàng, việc chờ xử lý và phản hồi của 7 lệnh. Trang hồ sơ và bảng nhập liệu chỉ đọc danh sách này. Hệ quả: "Chờ bạn xử lý" không còn liệt kê hồ sơ mà người đó bấm vào cũng bị từ chối (cán bộ kiểm tra, hồ sơ đã giao người duyệt khác, lần giao tạm hết hạn) |
 | Pha 1.2 "Chờ bạn xử lý" (U01, U02) | Xong | `MyWorkList.tsx`, mở thẳng vào danh sách việc, mở hồ sơ bằng một lần bấm |
-| Pha 1.3 URL cho từng màn (U03) | Xong, trừ bộ lọc | `/ho-so/<mã>`, `/nhap-du-lieu`, `/bao-cao`, `/cau-hinh`; F5, Quay lại và liên kết hỏng đã kiểm. Tab con của Cấu hình và bộ lọc chưa vào URL |
+| Pha 1.3 URL cho từng màn (U03) | Xong, trừ bộ lọc | `/ho-so/<mã>`, `/nhap-du-lieu`, `/bao-cao`, `/cau-hinh/<tab>`; F5, Quay lại và liên kết hỏng đã kiểm. Bộ lọc tìm kiếm chưa vào query string |
 | Pha 1.4 xác nhận và thông báo (U04, U06) | Một phần | `ConfirmDialog` thay mọi `window.confirm`; mọi `alert` thành banner trong màn nhập dữ liệu. Toast có hoàn tác chưa làm |
 | Pha 1.5 đến 1.7 | Chưa làm | Tab theo vai trò, menu người dùng và chuông, bảng ảo hóa, tách `App.tsx` |
 | Viết lại chữ giao diện nghe như AI | Xong cho các màn đang dùng | Đăng nhập, đổi mật khẩu, quản trị người dùng, chuyên đề, nhập dữ liệu, lỗi mạng. Test `ui-copy` khóa các cụm đã bỏ |
 | Xóa mã chết | Xong | Hai dashboard cũ, viewer Drive giả, `SlaEscalationConfig`, `KpiCard` |
-| Pha 2, Pha 3, R0 đến R5 | Chưa bắt đầu | Rust cần Pha 2 xong và các quyết định D1 đến D3 |
+| Pha 2.1 kịch bản vàng | Xong ba mảng, còn thiếu vài mảng | `tests/golden/`, chạy bằng `npm run test:golden` (nằm trong `npm test` và `npm run ci`), 46 test, ba tệp vàng bằng văn bản thuần để review diff. Workflow: 20 vòng đời, 504 ô ma trận (12 tác nhân x 7 lệnh x 6 trạng thái), 72 ô `allowedActions`. Phạm vi dữ liệu: 4 kịch bản, ai thấy hồ sơ nào qua danh sách, mở theo mã, "Chờ bạn xử lý" và hồ sơ theo khách hàng. Bàn giao: 10 kịch bản, người nhận không đủ điều kiện, lô lẫn hồ sơ đã đổi, chạy lại, yêu cầu sai. Đã thử đổi một luật ở từng mảng thì test báo đúng chỗ. Chưa phủ: SLA, xác thực và phiên, nhập và xuất, báo cáo, minh chứng |
+| Pha 2.3 lỗi có cấu trúc (N04), phần workflow | Xong | `WorkflowError` mang mã, trạng thái HTTP và câu giải thích thành trường riêng; `workflowErrorToProblem` không còn tách chuỗi bằng regex. Mã lỗi bên ngoài giữ nguyên (bộ vàng kiểm 32 mã). Câu báo xung đột phiên bản đổi từ tiếng Anh sang tiếng Việt. Các lỗi còn lại của `app.ts` đã dùng `HttpProblem` |
+| Pha 2.2 đến 2.6, Pha 3, R0 đến R5 | Chưa bắt đầu | Rust cần Pha 2 xong; D1 và D3 còn mở, D2 khớp mặc định (nhiều tài khoản cục bộ trên một máy) |
+
+Thứ tự kiểm lỗi là một phần của hợp đồng và đã nằm trong bộ vàng. Ví dụ: lệnh nộp kiểm lựa chọn người duyệt trước khi kiểm trạng thái, nên người được chọn làm người duyệt mà bấm nộp ở trạng thái sai nhận 422 thay vì 409. Bản Rust phải giữ đúng thứ tự này, hoặc đổi có chủ ý và cập nhật bộ vàng.
 
 Còn lại về chữ: màn Authenticator chưa có mã QR (giao diện chỉ hiện khóa và đường dẫn thiết lập); thêm QR cần một thư viện hoặc bộ mã hóa riêng.

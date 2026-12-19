@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect } from 'react';
 import { 
   Building2, 
   Users, 
@@ -16,12 +16,16 @@ import { OrganizationManager } from './OrganizationManager';
 import { UserManager } from './UserManager';
 import { ButtonPermissionMatrix } from './ButtonPermissionMatrix';
 import { SecuritySettingsPanel } from './SecuritySettingsPanel';
+import type { AdminTab } from '../../lib/app-route';
 import { AuditTrailViewer } from './AuditTrailViewer';
 import { ReportCatalogManager } from './ReportCatalogManager';
 import { SavedReportsManager } from './SavedReportsManager';
 import { CampaignManager } from './campaigns/CampaignManager';
 
 interface Props {
+  /** Tab đang mở. App giữ giá trị này để đồng bộ với đường dẫn /cau-hinh/<tab>. */
+  activeTab: AdminTab;
+  onTabChange: (tab: AdminTab) => void;
   isSystemAdmin: boolean;
   adminCatalogLoading?: boolean;
   orgUnits: OrgUnit[];
@@ -51,9 +55,10 @@ interface Props {
   onBackToPortal?: () => void;
 }
 
-type AdminTab = 'CAMPAIGNS' | 'CHANNELS' | 'REPORT_CATALOG' | 'SAVED_REPORTS' | 'ORGANIZATION' | 'USERS' | 'PERMISSIONS' | 'SECURITY' | 'AUDIT_LOG';
 
 export const AdminPortal: React.FC<Props> = ({
+  activeTab: requestedTab,
+  onTabChange,
   isSystemAdmin,
   adminCatalogLoading = false,
   orgUnits,
@@ -82,8 +87,6 @@ export const AdminPortal: React.FC<Props> = ({
   onCampaignProvisionDrive,
   onBackToPortal
 }) => {
-  const [activeTab, setActiveTab] = useState<AdminTab>('CAMPAIGNS');
-
   const allTabs: { id: AdminTab; label: string; icon: any; adminOnly?: boolean }[] = [
     { id: 'CAMPAIGNS', label: 'Chuyên đề', icon: ClipboardCheck },
     { id: 'CHANNELS', label: 'Loại báo cáo', icon: FileSpreadsheet },
@@ -96,6 +99,11 @@ export const AdminPortal: React.FC<Props> = ({
     { id: 'AUDIT_LOG', label: 'Nhật ký', icon: History, adminOnly: true },
   ];
   const tabs = allTabs.filter(tab => isSystemAdmin || !tab.adminOnly);
+  // Liên kết tới tab mà tài khoản này không được mở thì rơi về tab đầu tiên được phép.
+  const activeTab = tabs.some(tab => tab.id === requestedTab) ? requestedTab : tabs[0].id;
+  useEffect(() => {
+    if (activeTab !== requestedTab) onTabChange(activeTab);
+  }, [activeTab, requestedTab, onTabChange]);
 
   return (
     <div className="min-w-0 max-w-full space-y-6">
@@ -127,7 +135,7 @@ export const AdminPortal: React.FC<Props> = ({
           return (
             <button
               key={tab.id}
-              onClick={() => setActiveTab(tab.id)}
+              onClick={() => onTabChange(tab.id)}
               aria-current={isActive ? 'page' : undefined}
               className={`relative flex shrink-0 items-center gap-2 whitespace-nowrap px-3.5 py-2.5 text-xs font-bold transition-colors ${isActive ? 'text-brand-600' : 'text-slate-500 hover:text-slate-800'}`}
             >

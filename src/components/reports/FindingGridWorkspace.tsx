@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, CheckCircle2, ChevronRight, Loader2, Paperclip, Send, Undo2 } from 'lucide-react';
 import { Finding, RiskLevel, UserProfile, riskLevelLabels } from '../../../shared/contracts';
 import { api } from '../../services/api';
+import { canDo } from '../../lib/finding-actions';
 import { workflowStatusLabels } from '../../content/ui-copy';
 import { discardLegacyGridDrafts, loadGridDrafts, saveGridDrafts } from '../../services/grid-drafts';
 
@@ -58,12 +59,10 @@ export const FindingGridWorkspace: React.FC<Props> = ({ findings, currentUser, o
    */
   const needsCaseScreen = (finding: Finding) => finding.evidenceRequired !== false;
 
-  const actionableIn = (statuses: Finding['workflowStatus'][], allowed: boolean) =>
-    findings.filter(finding => allowed && statuses.includes(finding.workflowStatus));
-
-  const submittable = actionableIn(['PENDING', 'REJECTED'], isBranchInput).filter(finding => !needsCaseScreen(finding));
-  const branchReviewable = actionableIn(['SUBMITTED_BRANCH'], isBranchController);
-  const internalReviewable = actionableIn(['SUBMITTED_INTERNAL'], isInternalApprover);
+  // Dòng nào làm được lệnh nào do máy chủ quyết định; bảng chỉ lọc theo kết quả đó.
+  const submittable = findings.filter(finding => canDo(finding, 'SUBMIT_BRANCH') && !needsCaseScreen(finding));
+  const branchReviewable = findings.filter(finding => canDo(finding, 'BRANCH_CONTROL_APPROVE'));
+  const internalReviewable = findings.filter(finding => canDo(finding, 'INTERNAL_WAIVE'));
 
   const eligibleFor = (action: BulkAction): Finding[] => {
     const pool = action === 'SUBMIT' ? submittable
@@ -176,7 +175,7 @@ export const FindingGridWorkspace: React.FC<Props> = ({ findings, currentUser, o
         <tbody className="divide-y divide-slate-100">
           {findings.map(finding => {
             const locked = needsCaseScreen(finding);
-            const editable = isBranchInput && !locked && ['PENDING', 'REJECTED'].includes(finding.workflowStatus);
+            const editable = canDo(finding, 'SUBMIT_BRANCH') && !locked;
             const note = noteFor(finding);
             const unsent = editable && note.trim() !== (finding.resolutionNotes ?? '').trim();
             return <tr key={finding.id} className={selected.has(finding.id) ? 'bg-brand-50/50' : undefined}>

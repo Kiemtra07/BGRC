@@ -117,7 +117,7 @@ describe('WorkflowCommandService (P0 Decision Invariants)', () => {
         expectedVersion: 99,
         resolutionNotes: 'Đã giải trình.',
       }, mockBranchUser);
-    }).toThrow(/VERSION_CONFLICT/);
+    }).toThrow(expect.objectContaining({ name: 'WorkflowError', status: 409, code: 'VERSION_CONFLICT' }));
   });
 
   it('P0-03: Branch controller approves -> moves to SUBMITTED_INTERNAL', () => {
@@ -188,7 +188,7 @@ describe('WorkflowCommandService (P0 Decision Invariants)', () => {
     };
 
     expect(() => service.executeBranchControlApprove(findingInBranch, { expectedVersion: 2 }, otherController))
-      .toThrow('APPROVER_NOT_ASSIGNED');
+      .toThrow(expect.objectContaining({ name: 'WorkflowError', status: 403, code: 'APPROVER_NOT_ASSIGNED' }));
   });
 
   it('rejects the selected approver after a temporary assignment expires', () => {
@@ -211,7 +211,7 @@ describe('WorkflowCommandService (P0 Decision Invariants)', () => {
     };
 
     expect(() => service.executeBranchControlApprove(findingInBranch, { expectedVersion: 2 }, mockBranchController))
-      .toThrow('APPROVAL_ASSIGNMENT_EXPIRED');
+      .toThrow(expect.objectContaining({ name: 'WorkflowError', status: 409, code: 'APPROVAL_ASSIGNMENT_EXPIRED' }));
   });
 
   it('ignores an expired temporary assignment once another approver has been chosen', () => {
@@ -285,6 +285,6 @@ describe('WorkflowCommandService (P0 Decision Invariants)', () => {
     // Terminal invariant check
     expect(() => {
       service.executeSubmitBranch(updated, { expectedVersion: 4, resolutionNotes: 'Reopen attempt' }, mockBranchUser);
-    }).toThrow(/FINDING_IS_TERMINAL/);
+    }).toThrow(expect.objectContaining({ name: 'WorkflowError', status: 409, code: 'FINDING_IS_TERMINAL' }));
   });
 });

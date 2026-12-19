@@ -1,6 +1,7 @@
 import { FastifyReply, FastifyRequest } from 'fastify';
 import { ZodError } from 'zod';
 import { StateMergeConflictError } from '../state/three-way-state-merge';
+import { WorkflowError } from '../modules/workflow/workflow-service';
 
 export class HttpProblem extends Error {
   constructor(
@@ -25,16 +26,10 @@ const titleByCode: Record<string, string> = {
 
 export function workflowErrorToProblem(error: unknown): HttpProblem {
   if (error instanceof HttpProblem) return error;
-
-  const message = error instanceof Error ? error.message : String(error);
-  const match = /^(\d{3}):\s*([A-Z0-9_]+)\s*—\s*(.+)$/s.exec(message);
-  if (!match) {
-    return new HttpProblem(500, 'INTERNAL_ERROR', 'Lỗi xử lý workflow', 'Không thể hoàn tất lệnh workflow.');
+  if (error instanceof WorkflowError) {
+    return new HttpProblem(error.status, error.code, titleByCode[error.code] ?? 'Lỗi workflow', error.message);
   }
-
-  const status = Number(match[1]);
-  const code = match[2];
-  return new HttpProblem(status, code, titleByCode[code] ?? 'Lỗi workflow', match[3]);
+  return new HttpProblem(500, 'INTERNAL_ERROR', 'Lỗi xử lý workflow', 'Không thể hoàn tất lệnh workflow.');
 }
 
 export function normalizeProblem(error: unknown): HttpProblem {

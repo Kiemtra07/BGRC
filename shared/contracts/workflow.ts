@@ -18,6 +18,19 @@ export const workflowCommands = [
 
 export type WorkflowCommand = typeof workflowCommands[number];
 
+/** Các lệnh chuyển bước của hồ sơ. Máy chủ trả danh sách còn dùng được cho người đang xem. */
+export const stageCommands = [
+  'SUBMIT_BRANCH',
+  'BRANCH_CONTROL_APPROVE',
+  'BRANCH_CONTROL_REJECT',
+  'BRANCH_LEADER_APPROVE',
+  'BRANCH_LEADER_REJECT',
+  'INTERNAL_WAIVE',
+  'INTERNAL_REJECT',
+] as const satisfies readonly WorkflowCommand[];
+
+export type StageCommand = typeof stageCommands[number];
+
 export interface WorkflowEvent {
   id: string;
   findingId: string;

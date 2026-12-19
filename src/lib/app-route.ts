@@ -1,9 +1,26 @@
 export type RouteSurface = 'CASES' | 'IMPORT' | 'REPORTS' | 'ADMIN';
 
+/** Tab của màn Cấu hình và đoạn đường dẫn tương ứng: /cau-hinh/<đoạn>. */
+export const adminTabSlugs = {
+  CAMPAIGNS: 'chuyen-de',
+  CHANNELS: 'loai-bao-cao',
+  REPORT_CATALOG: 'truong-bao-cao',
+  SAVED_REPORTS: 'bao-cao-da-luu',
+  ORGANIZATION: 'don-vi',
+  USERS: 'nguoi-dung',
+  PERMISSIONS: 'quyen-thao-tac',
+  SECURITY: 'bao-mat',
+  AUDIT_LOG: 'nhat-ky',
+} as const;
+
+export type AdminTab = keyof typeof adminTabSlugs;
+
 export interface AppRoute {
   surface: RouteSurface;
   /** Có giá trị khi đang mở một hồ sơ: đường dẫn dạng /ho-so/<mã hồ sơ>. */
   findingId?: string;
+  /** Chỉ dùng với màn Cấu hình: đường dẫn dạng /cau-hinh/<tab>. */
+  adminTab?: AdminTab;
 }
 
 const SEGMENT_BY_SURFACE: Record<Exclude<RouteSurface, 'CASES'>, string> = {
@@ -19,6 +36,7 @@ export function routeToPath(route: AppRoute): string {
   if (route.surface === 'CASES') {
     return route.findingId ? `/${FINDING_SEGMENT}/${encodeURIComponent(route.findingId)}` : '/';
   }
+  if (route.surface === 'ADMIN' && route.adminTab) return `/${SEGMENT_BY_SURFACE.ADMIN}/${adminTabSlugs[route.adminTab]}`;
   return `/${SEGMENT_BY_SURFACE[route.surface]}`;
 }
 
@@ -35,6 +53,10 @@ export function parseRoute(pathname: string): AppRoute | null {
     } catch {
       return null;
     }
+  }
+  if (segments[0] === SEGMENT_BY_SURFACE.ADMIN && segments.length === 2) {
+    const tab = (Object.entries(adminTabSlugs) as Array<[AdminTab, string]>).find(([, slug]) => slug === segments[1]);
+    return tab ? { surface: 'ADMIN', adminTab: tab[0] } : null;
   }
   if (segments.length === 1) {
     const match = (Object.entries(SEGMENT_BY_SURFACE) as Array<[Exclude<RouteSurface, 'CASES'>, string]>)

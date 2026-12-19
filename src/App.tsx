@@ -16,7 +16,7 @@ import { CodeChip, EmptyHint, SlaPill, WorkflowPill } from './components/common/
 import { QueueSearchCriteria, QueueSearchPanel, criteriaToQuery, emptySearchCriteria } from './components/portal/QueueSearchPanel';
 import { ScopeSummaryTabs, SummaryScope } from './components/portal/ScopeSummaryTabs';
 import { MyWorkList } from './components/portal/MyWorkList';
-import { AppRoute, parseRoute, routeToPath, surfaceTitles } from './lib/app-route';
+import { AdminTab, AppRoute, parseRoute, routeToPath, surfaceTitles } from './lib/app-route';
 import { clearStagedImportSession } from './services/staged-import-retry';
 import { clearGridDrafts } from './services/grid-drafts';
 
@@ -51,6 +51,7 @@ export const App: React.FC = () => {
   const [summaryScope, setSummaryScope] = useState<SummaryScope>('SCOPE');
   /** Mặc định mở thẳng việc đang chờ mình; kết quả tìm kiếm chỉ hiện khi người dùng chủ động tìm. */
   const [listView, setListView] = useState<'WORK' | 'RESULTS'>('WORK');
+  const [adminTab, setAdminTab] = useState<AdminTab>('CAMPAIGNS');
   const [orgUnits, setOrgUnits] = useState<OrgUnit[]>([]);
   const [findings, setFindings] = useState<Finding[]>([]);
   const [findingsTotal, setFindingsTotal] = useState(0);
@@ -525,6 +526,7 @@ export const App: React.FC = () => {
     }
     const allowed = target.surface === 'IMPORT' ? canImport : target.surface === 'ADMIN' ? canConfigureCatalog : true;
     setSurface(allowed ? target.surface : 'CASES');
+    if (allowed && target.adminTab) setAdminTab(target.adminTab);
     setSelectedCase(null);
     setSelectedFindingId(undefined);
   }, [canImport, canConfigureCatalog]);
@@ -537,14 +539,18 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     if (!currentUser || !urlSyncReady) return;
-    const path = routeToPath({ surface, findingId: surface === 'CASES' && selectedCase ? selectedFindingId : undefined });
+    const path = routeToPath({
+      surface,
+      findingId: surface === 'CASES' && selectedCase ? selectedFindingId : undefined,
+      adminTab: surface === 'ADMIN' ? adminTab : undefined,
+    });
     if (window.location.pathname !== path) {
       // Lần đồng bộ đầu chỉ chuẩn hóa địa chỉ đang mở, không thêm một bước vào lịch sử.
       if (firstUrlSync.current) window.history.replaceState(null, '', path);
       else window.history.pushState(null, '', path);
     }
     firstUrlSync.current = false;
-  }, [currentUser, urlSyncReady, surface, selectedCase, selectedFindingId]);
+  }, [currentUser, urlSyncReady, surface, selectedCase, selectedFindingId, adminTab]);
 
   useEffect(() => {
     if (!currentUser) return;
@@ -618,7 +624,7 @@ export const App: React.FC = () => {
         {surface === 'CASES' && selectedCase && currentUser && <FindingDetailPage findings={selectedCase} currentUser={currentUser} initialFindingId={selectedFindingId} workQueue={workQueue} onBack={() => { setSelectedCase(null); setSelectedFindingId(undefined); }} onFindingUpdated={updateFinding} onWorkspaceChanged={async () => setWorkQueue(await api.getMyWork())} />}
 
         <Suspense fallback={<WorkspaceLoading />}>
-        {surface === 'ADMIN' && canConfigureCatalog && <AdminPortal isSystemAdmin={isAdmin} adminCatalogLoading={!adminCatalogLoaded} orgUnits={orgUnits} users={users} channels={channels} campaigns={campaigns} onOrgUnitCreated={async unit => { const created = await api.createOrgUnit(unit); setOrgUnits(previous => [...previous, created]); }} onOrgUnitUpdated={async (id, unit) => { const updated = await api.updateOrgUnit(id, unit); setOrgUnits(previous => previous.map(item => item.id === id ? updated : item)); }} onOrgUnitDeleted={async id => { await api.deleteOrgUnit(id); setOrgUnits(previous => previous.filter(item => item.id !== id)); }} onOrgUnitsImported={async batch => { const result = await api.importOrgUnits(batch); setOrgUnits(previous => [...previous, ...result.created.map(row => row.unit)]); return result; }} onUserCreated={async user => { const created = await api.createUser(user); setUsers(previous => [...previous, created.user]); return created; }} onUsersImported={async batch => { const result = await api.importUsers(batch); setUsers(previous => [...previous, ...result.created.map(row => row.user)]); return result; }} onUserUpdated={async (id, data) => { const result = await api.updateUser(id, data); setUsers(previous => previous.map(item => item.id === id ? result.user : item)); return result.user; }} onUserDeleted={async id => { await api.deleteUser(id); setUsers(previous => previous.filter(item => item.id !== id)); }} onUserPasswordReset={async id => { const result = await api.resetUserPassword(id); return result; }} onAuthenticatorChange={async (id, data) => { const result = await api.updateUserAuthenticator(id, data); setUsers(previous => previous.map(item => item.id === id ? result.user : item)); return result; }} onChannelCreated={async channel => { const created = await api.createChannel(channel); setChannels(previous => [...previous, created]); }} onChannelUpdated={async (id, channel) => { const updated = await api.updateChannel(id, channel); setChannels(previous => previous.map(item => item.id === id ? updated : item)); }} onChannelDeleted={async id => { await api.deleteChannel(id); setChannels(previous => previous.filter(item => item.id !== id)); }} onCampaignCreated={async campaign => { const created = await api.createCampaign(campaign); setCampaigns(previous => [...previous, created]); }} onCampaignUpdated={async (id, campaign) => { const updated = await api.updateCampaign(id, campaign); setCampaigns(previous => previous.map(item => item.id === id ? updated : item)); }} onCampaignDeleted={async id => { await api.deleteCampaign(id); setCampaigns(previous => previous.filter(item => item.id !== id)); }} onCampaignImportDraft={file => api.importCampaignDraft(file)} onCampaignProvisionDrive={async id => { const updated = await api.provisionCampaignDrive(id); setCampaigns(previous => previous.map(item => item.id === id ? updated : item)); }} onBackToPortal={() => setSurface('CASES')} />}
+        {surface === 'ADMIN' && canConfigureCatalog && <AdminPortal activeTab={adminTab} onTabChange={setAdminTab} isSystemAdmin={isAdmin} adminCatalogLoading={!adminCatalogLoaded} orgUnits={orgUnits} users={users} channels={channels} campaigns={campaigns} onOrgUnitCreated={async unit => { const created = await api.createOrgUnit(unit); setOrgUnits(previous => [...previous, created]); }} onOrgUnitUpdated={async (id, unit) => { const updated = await api.updateOrgUnit(id, unit); setOrgUnits(previous => previous.map(item => item.id === id ? updated : item)); }} onOrgUnitDeleted={async id => { await api.deleteOrgUnit(id); setOrgUnits(previous => previous.filter(item => item.id !== id)); }} onOrgUnitsImported={async batch => { const result = await api.importOrgUnits(batch); setOrgUnits(previous => [...previous, ...result.created.map(row => row.unit)]); return result; }} onUserCreated={async user => { const created = await api.createUser(user); setUsers(previous => [...previous, created.user]); return created; }} onUsersImported={async batch => { const result = await api.importUsers(batch); setUsers(previous => [...previous, ...result.created.map(row => row.user)]); return result; }} onUserUpdated={async (id, data) => { const result = await api.updateUser(id, data); setUsers(previous => previous.map(item => item.id === id ? result.user : item)); return result.user; }} onUserDeleted={async id => { await api.deleteUser(id); setUsers(previous => previous.filter(item => item.id !== id)); }} onUserPasswordReset={async id => { const result = await api.resetUserPassword(id); return result; }} onAuthenticatorChange={async (id, data) => { const result = await api.updateUserAuthenticator(id, data); setUsers(previous => previous.map(item => item.id === id ? result.user : item)); return result; }} onChannelCreated={async channel => { const created = await api.createChannel(channel); setChannels(previous => [...previous, created]); }} onChannelUpdated={async (id, channel) => { const updated = await api.updateChannel(id, channel); setChannels(previous => previous.map(item => item.id === id ? updated : item)); }} onChannelDeleted={async id => { await api.deleteChannel(id); setChannels(previous => previous.filter(item => item.id !== id)); }} onCampaignCreated={async campaign => { const created = await api.createCampaign(campaign); setCampaigns(previous => [...previous, created]); }} onCampaignUpdated={async (id, campaign) => { const updated = await api.updateCampaign(id, campaign); setCampaigns(previous => previous.map(item => item.id === id ? updated : item)); }} onCampaignDeleted={async id => { await api.deleteCampaign(id); setCampaigns(previous => previous.filter(item => item.id !== id)); }} onCampaignImportDraft={file => api.importCampaignDraft(file)} onCampaignProvisionDrive={async id => { const updated = await api.provisionCampaignDrive(id); setCampaigns(previous => previous.map(item => item.id === id ? updated : item)); }} onBackToPortal={() => setSurface('CASES')} />}
           {surface === 'IMPORT' && canImport && legacyUser && <FastDataIngestion currentUser={legacyUser} channels={channels} campaigns={campaigns} onCampaignCreated={async campaign => { const created = await api.createCampaign(campaign); const active = await api.updateCampaign(created.id, { expectedVersion: created.version, status: 'ACTIVE' }); setCampaigns(previous => [...previous, active]); return active; }} onCommitNewCustomers={refreshScopedData} />}
           {surface === 'REPORTS' && <ReportsWorkspace />}
         </Suspense>

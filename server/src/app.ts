@@ -2732,26 +2732,24 @@ function withEvidenceProjection(finding: Finding): Finding {
   return { ...finding, ...reportPresentationForFinding(finding), evidenceCount: availableEvidencesForFinding(finding.id).length };
 }
 
+/**
+ * Hồ sơ đang chờ chính người này xử lý: có ít nhất một lệnh chuyển bước họ làm được. Dùng chung luật
+ * với các lệnh nên không còn hồ sơ hiện trong "Chờ bạn xử lý" mà bấm vào lại bị từ chối (người duyệt
+ * đã giao cho người khác, vai trò không có quyền, lần giao tạm đã hết hạn).
+ */
 function isActionableForUser(finding: Finding, user: UserProfile): boolean {
-  if (user.roles.includes('BRANCH_INPUT')) {
-    return finding.workflowStatus === 'PENDING' || finding.workflowStatus === 'REJECTED';
-  }
-  if (user.roles.includes('BRANCH_CONTROLLER')) {
-    return finding.workflowStatus === 'SUBMITTED_BRANCH';
-  }
-  if (user.roles.includes('BRANCH_LEADER')) {
-    return finding.workflowStatus === 'SUBMITTED_BRANCH_LEADER';
-  }
-  if (user.roles.some(role => ['SUPERVISOR', 'INTERNAL_APPROVER', 'INTERNAL_OFFICER'].includes(role))) {
-    return finding.workflowStatus === 'SUBMITTED_INTERNAL';
-  }
-  return false;
+  return workflowService.allowedCommands(finding, user).length > 0;
 }
 
-function withWorkspaceProjection(finding: Finding, userId: string) {
+/** Gắn danh sách lệnh người xem làm được vào bản trả về cho giao diện. Không ghi vào state. */
+function withAllowedActions<T extends Finding>(finding: T, user: UserProfile) {
+  return { ...finding, allowedActions: workflowService.allowedCommands(finding, user) };
+}
+
+function withWorkspaceProjection(finding: Finding, user: UserProfile) {
   return {
-    ...withEvidenceProjection(finding),
-    isFollowing: findingFollows.some(item => item.userId === userId && item.findingId === finding.id),
+    ...withAllowedActions(withEvidenceProjection(finding), user),
+    isFollowing: findingFollows.some(item => item.userId === user.id && item.findingId === finding.id),
   };
 }
 
@@ -5477,14 +5475,14 @@ function getMyWorkForUser(user: UserProfile) {
   const scoped = filterFindingsByScope(findings, user);
   const actionable = scoped
     .filter(finding => isActionableForUser(finding, user))
-    .map(finding => withWorkspaceProjection(finding, user.id))
+    .map(finding => withWorkspaceProjection(finding, user))
     .sort((left, right) => left.deadlineDate.localeCompare(right.deadlineDate));
   const followingIds = new Set(
     findingFollows.filter(item => item.userId === user.id).map(item => item.findingId),
   );
   const following = scoped
     .filter(finding => followingIds.has(finding.id))
-    .map(finding => withWorkspaceProjection(finding, user.id))
+    .map(finding => withWorkspaceProjection(finding, user))
     .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
   const accepted = workspaceAccepted
     .filter(target => target.userId === user.id)
@@ -5641,7 +5639,7 @@ app.get('/api/v1/findings', async (req: FastifyRequest<{ Querystring: any }>) =>
     // thay vì nạp hồ sơ của cả 200 đơn vị vào RAM rồi lọc để hiển thị 20 dòng.
     const page1 = await findingRecords.list({ user, query, page, limit, cursor });
     return {
-      items: page1.items.map(withEvidenceProjection),
+      items: page1.items.map(item => withAllowedActions(withEvidenceProjection(item), user)),
       total: page1.total,
       page,
       limit,
@@ -5656,7 +5654,7 @@ app.get('/api/v1/findings', async (req: FastifyRequest<{ Querystring: any }>) =>
 
   const result = applyFindingQueryFilters(filterFindingsByScope(findings, user), query);
   const total = result.length;
-  const items = result.slice(offset, offset + limit).map(withEvidenceProjection);
+  const items = result.slice(offset, offset + limit).map(item => withAllowedActions(withEvidenceProjection(item), user));
   return {
     items,
     total,
@@ -5677,6 +5675,7 @@ app.get('/api/v1/findings/:id', async (req: FastifyRequest<{ Params: { id: strin
   return {
     ...found,
     ...reportPresentationForFinding(found),
+    allowedActions: workflowService.allowedCommands(found, user),
     evidenceCount: availableEvidencesForFinding(found.id).length,
     evidences: findingEvidences,
     history: findingHistory,
@@ -5786,6 +5785,7 @@ app.get('/api/v1/customers/:cif/case', async (req: FastifyRequest<{ Params: { ci
     .map(item => ({
       ...item,
       ...reportPresentationForFinding(item),
+      allowedActions: workflowService.allowedCommands(item, user),
       evidenceCount: availableEvidencesForFinding(item.id).length,
       evidences: visibleEvidencesForFinding(item.id),
       history: workflowEvents.filter(event => event.findingId === item.id),
@@ -6701,8 +6701,9 @@ app.post('/api/v1/findings/:id/actions/submit-branch', async (req: FastifyReques
       createdAt: new Date().toISOString(),
     });
 
-    await persistLocalState({ completeIdempotency: { context: idempotency, response: finding } });
-    return finding;
+    const response = withAllowedActions(finding, user);
+    await persistLocalState({ completeIdempotency: { context: idempotency, response } });
+    return response;
   } catch (err) {
     throw workflowErrorToProblem(err);
   }
@@ -6737,8 +6738,9 @@ app.post('/api/v1/findings/:id/actions/branch-control-approve', async (req: Fast
       createdAt: new Date().toISOString(),
     });
 
-    await persistLocalState({ completeIdempotency: { context: idempotency, response: finding } });
-    return finding;
+    const response = withAllowedActions(finding, user);
+    await persistLocalState({ completeIdempotency: { context: idempotency, response } });
+    return response;
   } catch (err) {
     throw workflowErrorToProblem(err);
   }
@@ -6771,8 +6773,9 @@ app.post('/api/v1/findings/:id/actions/branch-control-reject', async (req: Fasti
       createdAt: new Date().toISOString(),
     });
 
-    await persistLocalState({ completeIdempotency: { context: idempotency, response: finding } });
-    return finding;
+    const response = withAllowedActions(finding, user);
+    await persistLocalState({ completeIdempotency: { context: idempotency, response } });
+    return response;
   } catch (err) {
     throw workflowErrorToProblem(err);
   }
@@ -6804,8 +6807,9 @@ app.post('/api/v1/findings/:id/actions/branch-leader-approve', async (req: Fasti
       notes: `${dto.notes || 'Lãnh đạo chi nhánh đồng ý chuyển hồ sơ lên Khối Nội Bộ.'}${recipientNote(updated)}`,
       createdAt: new Date().toISOString(),
     });
-    await persistLocalState({ completeIdempotency: { context: idempotency, response: finding } });
-    return finding;
+    const response = withAllowedActions(finding, user);
+    await persistLocalState({ completeIdempotency: { context: idempotency, response } });
+    return response;
   } catch (err) {
     throw workflowErrorToProblem(err);
   }
@@ -6834,8 +6838,9 @@ app.post('/api/v1/findings/:id/actions/branch-leader-reject', async (req: Fastif
       rejectedFromStage: 'BRANCH_LEADER_REVIEW',
       createdAt: new Date().toISOString(),
     });
-    await persistLocalState({ completeIdempotency: { context: idempotency, response: finding } });
-    return finding;
+    const response = withAllowedActions(finding, user);
+    await persistLocalState({ completeIdempotency: { context: idempotency, response } });
+    return response;
   } catch (err) {
     throw workflowErrorToProblem(err);
   }
@@ -6869,8 +6874,9 @@ app.post('/api/v1/findings/:id/actions/internal-waive', async (req: FastifyReque
       createdAt: new Date().toISOString(),
     });
 
-    await persistLocalState({ completeIdempotency: { context: idempotency, response: finding } });
-    return finding;
+    const response = withAllowedActions(finding, user);
+    await persistLocalState({ completeIdempotency: { context: idempotency, response } });
+    return response;
   } catch (err) {
     throw workflowErrorToProblem(err);
   }
@@ -6903,8 +6909,9 @@ app.post('/api/v1/findings/:id/actions/internal-reject', async (req: FastifyRequ
       createdAt: new Date().toISOString(),
     });
 
-    await persistLocalState({ completeIdempotency: { context: idempotency, response: finding } });
-    return finding;
+    const response = withAllowedActions(finding, user);
+    await persistLocalState({ completeIdempotency: { context: idempotency, response } });
+    return response;
   } catch (err) {
     throw workflowErrorToProblem(err);
   }

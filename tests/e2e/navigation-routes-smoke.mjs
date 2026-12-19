@@ -63,6 +63,23 @@ try {
   await page.goBack();
   await expectPath('/', 'Quay lại từ Báo cáo');
 
+  if ((process.env.E2E_ACCOUNT ?? 'branchController') === 'admin') {
+    const nav = page.getByRole('navigation', { name: 'Điều hướng chính' });
+    await nav.getByRole('button', { name: 'Cấu hình' }).click();
+    await expectPath('/cau-hinh/chuyen-de', 'Mở Cấu hình');
+    await page.getByRole('button', { name: 'Nhật ký', exact: true }).click();
+    await expectPath('/cau-hinh/nhat-ky', 'Mở tab Nhật ký');
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.getByRole('button', { name: 'Đăng xuất' }).waitFor();
+    await expectPath('/cau-hinh/nhat-ky', 'Tải lại ở tab Nhật ký');
+    await page.getByRole('heading', { name: 'Nhật ký xử lý' }).waitFor();
+    await page.goBack();
+    await expectPath('/cau-hinh/chuyen-de', 'Quay lại từ tab Nhật ký');
+    await page.goto(`${APP_URL}/cau-hinh/bao-mat`, { waitUntil: 'domcontentloaded' });
+    await page.getByText('Google Authenticator', { exact: true }).first().waitFor();
+    await expectPath('/cau-hinh/bao-mat', 'Liên kết thẳng tới tab Bảo mật');
+  }
+
   await page.goto(`${APP_URL}/ho-so/khong-ton-tai`, { waitUntil: 'domcontentloaded' });
   await expectPath('/', 'Liên kết hồ sơ không tồn tại');
   await page.getByRole('alert').first().waitFor();

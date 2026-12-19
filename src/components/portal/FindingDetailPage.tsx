@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { RiskLevel, businessLineLabels, canManageEvidenceAtBranch, EvidenceObject, Finding, ApproverSelectionsDTO, MyWorkQueue, NextApprovalRecipients, riskLevelLabels, UserProfile, WorkspaceTargetCommandDTO, WorkspaceTargetType } from '../../../shared/contracts';
 import { api } from '../../services/api';
+import { canDo } from '../../lib/finding-actions';
 import { slaStatusLabels, userRoleLabels, workflowActionLabels, workflowEventLabels, workflowStatusLabels } from '../../content/ui-copy';
 import { EvidenceViewer } from '../evidence/EvidenceViewer';
 import { ApprovalRouteStepper } from './ApprovalRouteStepper';
@@ -83,16 +84,13 @@ export const FindingDetailPage: React.FC<Props> = ({
   const hasControllerRole = currentUser.roles.includes('BRANCH_CONTROLLER');
   const hasLeaderRole = currentUser.roles.includes('BRANCH_LEADER');
   const hasInternalReviewerRole = currentUser.roles.some(role => ['SUPERVISOR', 'INTERNAL_APPROVER'].includes(role));
-  // Bước đã ghim một người thì chỉ người đó duyệt được; chưa ghim (Hội sở) thì ai đủ quyền cũng nhận được.
-  const route = finding?.approvalRoute;
-  const isAssignedTo = (pinnedUserId?: string) => !pinnedUserId || pinnedUserId === currentUser.id;
-  const isBranchController = hasControllerRole && isAssignedTo(route?.branchControllerUserId);
-  const isBranchLeader = hasLeaderRole && isAssignedTo(route?.branchLeaderUserId);
+  // Ai được làm gì ở bước hiện tại do máy chủ quyết định (vai trò, trạng thái, người được giao).
   const status = finding?.workflowStatus;
-  const canForward = (isBranchInput && (status === 'PENDING' || status === 'REJECTED'))
-    || (isBranchController && status === 'SUBMITTED_BRANCH')
-    || (isBranchLeader && status === 'SUBMITTED_BRANCH_LEADER');
-  const isInternalReviewer = hasInternalReviewerRole && isAssignedTo(route?.internalApproverUserId);
+  const canSubmit = canDo(finding, 'SUBMIT_BRANCH');
+  const isBranchController = canDo(finding, 'BRANCH_CONTROL_APPROVE');
+  const isBranchLeader = canDo(finding, 'BRANCH_LEADER_APPROVE');
+  const isInternalReviewer = canDo(finding, 'INTERNAL_WAIVE');
+  const canForward = canSubmit || isBranchController || isBranchLeader;
   const waitingForSomeoneElse = (status === 'SUBMITTED_BRANCH' && hasControllerRole && !isBranchController)
     || (status === 'SUBMITTED_BRANCH_LEADER' && hasLeaderRole && !isBranchLeader)
     || (status === 'SUBMITTED_INTERNAL' && hasInternalReviewerRole && !isInternalReviewer);
@@ -101,9 +99,7 @@ export const FindingDetailPage: React.FC<Props> = ({
   const customerIsSpecialCase = items.some(item => item.isSpecialCase);
   const canEditCustomerSpecialCase = items.every(item => item.workflowStatus === 'PENDING' || item.workflowStatus === 'REJECTED');
   const canAddSubItems = currentUser.roles.some(role => ['INTERNAL_OFFICER', 'SUPERVISOR'].includes(role));
-  const canReviewSubItems = (finding?.workflowStatus === 'SUBMITTED_BRANCH' && isBranchController)
-    || (finding?.workflowStatus === 'SUBMITTED_BRANCH_LEADER' && isBranchLeader)
-    || (finding?.workflowStatus === 'SUBMITTED_INTERNAL' && isInternalReviewer);
+  const canReviewSubItems = isBranchController || isBranchLeader || isInternalReviewer;
   const evidenceRequired = finding?.evidenceRequired !== false;
   const canManageEvidence = Boolean(finding && evidenceRequired && isBranchInput && canManageEvidenceAtBranch(finding.workflowStatus));
   const hasAvailableEvidence = !evidenceRequired || (finding?.evidences?.some(evidence => evidence.status === 'AVAILABLE') ?? false);
@@ -449,7 +445,7 @@ export const FindingDetailPage: React.FC<Props> = ({
             {finding.resolutionNotes && <div className="rounded-xl border border-brand-200 bg-brand-50 p-3 text-justify text-xs leading-5 text-brand-800"><strong>Giải trình chi nhánh:</strong> {finding.resolutionNotes}</div>}
             {finding.dynamicPayload && Object.keys(finding.dynamicPayload).length > 0 && <section className="overflow-hidden rounded-xl border border-rule" aria-label="Dữ liệu báo cáo"><h3 className="bg-slate-50 px-3 py-2 text-xs font-black text-slate-800">Dữ liệu báo cáo</h3><dl className={`grid gap-px bg-slate-200 ${finding.presentationMode === 'EXCEL_GRID' ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>{Object.entries(finding.dynamicPayload).map(([key, value]) => <div key={key} className="bg-white p-3"><dt className="text-xs font-bold text-slate-400">{key.replace(/_/g, ' ')}</dt><dd className="mt-1 text-justify text-xs font-semibold text-slate-800">{String(value ?? '')}</dd></div>)}</dl></section>}
 
-            {(finding.workflowStatus === 'PENDING' || finding.workflowStatus === 'REJECTED') && isBranchInput && <ActionPanel title="Chi nhánh khắc phục">
+            {canSubmit && <ActionPanel title="Chi nhánh khắc phục">
               <textarea value={resolutionNotes} onChange={event => setResolutionNotes(event.target.value)} rows={4} placeholder="Nêu rõ nội dung đã khắc phục, tài liệu và ngày hoàn thành..." className="w-full rounded-xl border border-slate-300 p-3 text-xs focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/15" />
               <SubmitRoutePicker findingId={finding.id} refreshToken={finding.version} creator={currentUser} disabled={busy} onChange={setSubmitSelections} />
               <button disabled={busy || !hasAvailableEvidence || resolutionNotes.trim().length < 5} onClick={() => commit(() => api.submitBranch(finding.id, { expectedVersion: finding.version, resolutionNotes, approverSelections: submitSelections }))} className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-brand-500 px-4 py-3 text-xs font-bold text-white disabled:opacity-50">{workflowActionLabels.submitBranch} <ArrowRight className="h-4 w-4" /></button>
@@ -457,7 +453,7 @@ export const FindingDetailPage: React.FC<Props> = ({
 
             {waitingForSomeoneElse && <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">Hồ sơ này đã giao cho người duyệt khác. Chỉ người đó duyệt hoặc trả được ở bước này.</p>}
 
-            {finding.workflowStatus === 'SUBMITTED_BRANCH' && isBranchController && <ActionPanel title="Kiểm soát chi nhánh">
+            {isBranchController && <ActionPanel title="Kiểm soát chi nhánh">
               <textarea value={rejectReason} onChange={event => setRejectReason(event.target.value)} rows={3} placeholder="Nhập lý do nếu cần chuyển trả hồ sơ..." className="w-full rounded-xl border border-slate-300 p-3 text-xs focus:border-brand-500 focus:outline-none" />
               <NextStepNotice recipients={recipients} />
               <div className="grid gap-2 sm:grid-cols-2">
@@ -466,7 +462,7 @@ export const FindingDetailPage: React.FC<Props> = ({
               </div>
             </ActionPanel>}
 
-            {finding.workflowStatus === 'SUBMITTED_BRANCH_LEADER' && isBranchLeader && <ActionPanel title="Lãnh đạo chi nhánh">
+            {isBranchLeader && <ActionPanel title="Lãnh đạo chi nhánh">
               <textarea value={rejectReason} onChange={event => setRejectReason(event.target.value)} rows={3} placeholder="Nhập lý do nếu cần chuyển trả hồ sơ..." className="w-full rounded-xl border border-slate-300 p-3 text-xs focus:border-brand-500 focus:outline-none" />
               <NextStepNotice recipients={recipients} />
               <div className="grid gap-2 sm:grid-cols-2">
@@ -475,7 +471,7 @@ export const FindingDetailPage: React.FC<Props> = ({
               </div>
             </ActionPanel>}
 
-            {finding.workflowStatus === 'SUBMITTED_INTERNAL' && isInternalReviewer && <ActionPanel title="Phê duyệt HT">
+            {isInternalReviewer && <ActionPanel title="Phê duyệt HT">
               <input value={decisionNumber} onChange={event => setDecisionNumber(event.target.value)} placeholder="Số quyết định/công văn đóng lỗi" className="min-h-11 w-full rounded-xl border border-slate-300 p-3 text-xs focus:border-brand-500 focus:outline-none" />
               <textarea value={rejectReason} onChange={event => setRejectReason(event.target.value)} rows={2} placeholder="Lý do chuyển trả (nếu có)" className="w-full rounded-xl border border-slate-300 p-3 text-xs" />
               <div className="grid gap-2 sm:grid-cols-2">

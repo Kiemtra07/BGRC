@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseRoute, routeToPath } from '../../src/lib/app-route';
+import { AdminTab, adminTabSlugs, parseRoute, routeToPath } from '../../src/lib/app-route';
 import { describeDeadline } from '../../src/components/portal/MyWorkList';
 
 describe('đường dẫn từng màn hình', () => {
@@ -10,6 +10,8 @@ describe('đường dẫn từng màn hình', () => {
       { surface: 'IMPORT' as const },
       { surface: 'REPORTS' as const },
       { surface: 'ADMIN' as const },
+      { surface: 'ADMIN' as const, adminTab: 'SECURITY' as const },
+      { surface: 'ADMIN' as const, adminTab: 'AUDIT_LOG' as const },
     ];
     for (const route of routes) expect(parseRoute(routeToPath(route))).toEqual(route);
   });
@@ -20,11 +22,21 @@ describe('đường dẫn từng màn hình', () => {
     expect(parseRoute(routeToPath(route))).toEqual(route);
   });
 
+  it('mỗi tab của màn Cấu hình có một đường dẫn riêng và không trùng nhau', () => {
+    const slugs = Object.values(adminTabSlugs);
+    expect(new Set(slugs).size).toBe(slugs.length);
+    for (const tab of Object.keys(adminTabSlugs) as AdminTab[]) {
+      expect(parseRoute(routeToPath({ surface: 'ADMIN', adminTab: tab }))).toEqual({ surface: 'ADMIN', adminTab: tab });
+    }
+  });
+
   it('trả về null với đường dẫn lạ để nơi gọi tự xử lý', () => {
     expect(parseRoute('/reset-password')).toBeNull();
     expect(parseRoute('/ho-so')).toBeNull();
     expect(parseRoute('/ho-so/a/b')).toBeNull();
     expect(parseRoute('/bao-cao/them')).toBeNull();
+    expect(parseRoute('/cau-hinh/khong-co')).toBeNull();
+    expect(parseRoute('/cau-hinh/bao-mat/them')).toBeNull();
     expect(parseRoute('/ho-so/%E0%A4%A')).toBeNull();
   });
 });

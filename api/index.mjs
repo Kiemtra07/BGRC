@@ -590,10 +590,19 @@ var init_evidence = __esm({
 
 // shared/contracts/workflow.ts
 import { z as z7 } from "zod";
-var nextApproverUserId, ApproverSelectionsSchema, SubmitBranchCommandSchema, BranchControlApproveCommandSchema, BranchControlRejectCommandSchema, BranchLeaderApproveCommandSchema, BranchLeaderRejectCommandSchema, SetFindingSpecialCaseSchema, ReassignApprovalRouteSchema, InternalWaiveCommandSchema, InternalRejectCommandSchema;
+var stageCommands, nextApproverUserId, ApproverSelectionsSchema, SubmitBranchCommandSchema, BranchControlApproveCommandSchema, BranchControlRejectCommandSchema, BranchLeaderApproveCommandSchema, BranchLeaderRejectCommandSchema, SetFindingSpecialCaseSchema, ReassignApprovalRouteSchema, InternalWaiveCommandSchema, InternalRejectCommandSchema;
 var init_workflow = __esm({
   "shared/contracts/workflow.ts"() {
     "use strict";
+    stageCommands = [
+      "SUBMIT_BRANCH",
+      "BRANCH_CONTROL_APPROVE",
+      "BRANCH_CONTROL_REJECT",
+      "BRANCH_LEADER_APPROVE",
+      "BRANCH_LEADER_REJECT",
+      "INTERNAL_WAIVE",
+      "INTERNAL_REJECT"
+    ];
     nextApproverUserId = z7.string().trim().min(1).max(120).optional();
     ApproverSelectionsSchema = z7.object({
       BRANCH_CONTROLLER: nextApproverUserId,
@@ -1399,20 +1408,39 @@ var init_contracts = __esm({
 });
 
 // server/src/modules/workflow/workflow-service.ts
-var WorkflowCommandService, workflowService;
+var deny, WorkflowError, versionConflict, WorkflowCommandService, workflowService;
 var init_workflow_service = __esm({
   "server/src/modules/workflow/workflow-service.ts"() {
     "use strict";
+    init_contracts();
+    deny = (status, code, detail) => ({ status, code, detail });
+    WorkflowError = class extends Error {
+      status;
+      code;
+      constructor(denial) {
+        super(denial.detail);
+        this.name = "WorkflowError";
+        this.status = denial.status;
+        this.code = denial.code;
+      }
+    };
+    versionConflict = (finding, expectedVersion) => new WorkflowError(deny(
+      409,
+      "VERSION_CONFLICT",
+      `H\u1ED3 s\u01A1 \u0111\xE3 \u0111\u01B0\u1EE3c ng\u01B0\u1EDDi kh\xE1c c\u1EADp nh\u1EADt (phi\xEAn b\u1EA3n hi\u1EC7n t\u1EA1i ${finding.version}, b\u1EA1n \u0111ang xem ${expectedVersion}). H\xE3y t\u1EA3i l\u1EA1i r\u1ED3i th\u1EED l\u1EA1i.`
+    ));
     WorkflowCommandService = class {
-      assertSelectedApprover(finding, user, field, stage, label) {
+      /** Lý do từ chối nếu người dùng không phải người được giao ở bước này, ngược lại null. */
+      approverDenial(finding, user, field, stage, label) {
         const selectedUserId = finding.approvalRoute?.[field];
         if (selectedUserId && selectedUserId !== user.id) {
-          throw new Error(`403: APPROVER_NOT_ASSIGNED \u2014 H\u1ED3 s\u01A1 n\xE0y \u0111\u01B0\u1EE3c ph\xE2n cho ${label} kh\xE1c duy\u1EC7t.`);
+          return deny(403, "APPROVER_NOT_ASSIGNED", `H\u1ED3 s\u01A1 n\xE0y \u0111\u01B0\u1EE3c ph\xE2n cho ${label} kh\xE1c duy\u1EC7t.`);
         }
         const latestAssignment = finding.approvalRoute?.assignmentHistory?.filter((assignment) => assignment.stage === stage).at(-1);
         if (latestAssignment?.validUntil && latestAssignment.assignedUserId === selectedUserId && Date.parse(latestAssignment.validUntil) <= Date.now()) {
-          throw new Error(`409: APPROVAL_ASSIGNMENT_EXPIRED \u2014 Th\u1EDDi h\u1EA1n \u0111\u01B0\u1EE3c giao cho ${label} \u0111\xE3 k\u1EBFt th\xFAc; qu\u1EA3n tr\u1ECB vi\xEAn ph\u1EA3i giao l\u1EA1i ng\u01B0\u1EDDi duy\u1EC7t.`);
+          return deny(409, "APPROVAL_ASSIGNMENT_EXPIRED", `Th\u1EDDi h\u1EA1n \u0111\u01B0\u1EE3c giao cho ${label} \u0111\xE3 k\u1EBFt th\xFAc; qu\u1EA3n tr\u1ECB vi\xEAn ph\u1EA3i giao l\u1EA1i ng\u01B0\u1EDDi duy\u1EC7t.`);
         }
+        return null;
       }
       /**
        * Trạng thái hồ sơ sẽ sang khi người đang giữ bước hiện tại chuyển nó đi. Các lệnh nộp và duyệt
@@ -1432,88 +1460,100 @@ var init_workflow_service = __esm({
             return void 0;
         }
       }
-      validateTransition(finding, command, user) {
+      /**
+       * Nguồn duy nhất cho câu hỏi "người này làm được lệnh này với hồ sơ này không". Trả về lý do từ
+       * chối có cấu trúc (mã HTTP, mã lỗi, câu giải thích) hoặc null nếu được.
+       * Không ném lỗi để màn hình danh sách hỏi được cho hàng nghìn hồ sơ mà không tốn chi phí tạo lỗi.
+       */
+      transitionDenial(finding, command, user) {
         if (finding.workflowStatus === "WAIVED_RESOLVED") {
-          throw new Error("409: FINDING_IS_TERMINAL \u2014 H\u1ED3 s\u01A1 \u0111\xE3 \u0111\u01B0\u1EE3c b\u1ECF l\u1ED7i v\u0129nh vi\u1EC5n, kh\xF4ng th\u1EC3 ch\u1EC9nh s\u1EEDa.");
+          return deny(409, "FINDING_IS_TERMINAL", "H\u1ED3 s\u01A1 \u0111\xE3 \u0111\u01B0\u1EE3c b\u1ECF l\u1ED7i v\u0129nh vi\u1EC5n, kh\xF4ng th\u1EC3 ch\u1EC9nh s\u1EEDa.");
         }
         switch (command) {
           case "SUBMIT_BRANCH": {
             if (finding.workflowStatus !== "PENDING" && finding.workflowStatus !== "REJECTED") {
-              throw new Error(`409: INVALID_TRANSITION \u2014 Kh\xF4ng th\u1EC3 n\u1ED9p duy\u1EC7t t\u1EEB tr\u1EA1ng th\xE1i ${finding.workflowStatus}`);
+              return deny(409, "INVALID_TRANSITION", `Kh\xF4ng th\u1EC3 n\u1ED9p duy\u1EC7t t\u1EEB tr\u1EA1ng th\xE1i ${finding.workflowStatus}`);
             }
             if (!user.roles.includes("BRANCH_INPUT")) {
-              throw new Error("403: FORBIDDEN \u2014 Ch\u1EC9 C\xE1n b\u1ED9 Chi nh\xE1nh m\u1EDBi \u0111\u01B0\u1EE3c th\u1EF1c hi\u1EC7n n\u1ED9p h\u1ED3 s\u01A1.");
+              return deny(403, "FORBIDDEN", "Ch\u1EC9 C\xE1n b\u1ED9 Chi nh\xE1nh m\u1EDBi \u0111\u01B0\u1EE3c th\u1EF1c hi\u1EC7n n\u1ED9p h\u1ED3 s\u01A1.");
             }
-            break;
+            return null;
           }
           case "BRANCH_CONTROL_APPROVE": {
             if (finding.workflowStatus !== "SUBMITTED_BRANCH") {
-              throw new Error(`409: INVALID_TRANSITION \u2014 H\u1ED3 s\u01A1 ph\u1EA3i \u1EDF tr\u1EA1ng th\xE1i CH\u1EDC KI\u1EC2M SO\xC1T CHI NH\xC1NH (hi\u1EC7n t\u1EA1i: ${finding.workflowStatus})`);
+              return deny(409, "INVALID_TRANSITION", `H\u1ED3 s\u01A1 ph\u1EA3i \u1EDF tr\u1EA1ng th\xE1i CH\u1EDC KI\u1EC2M SO\xC1T CHI NH\xC1NH (hi\u1EC7n t\u1EA1i: ${finding.workflowStatus})`);
             }
             if (!user.roles.includes("BRANCH_CONTROLLER")) {
-              throw new Error("403: FORBIDDEN \u2014 Ch\u1EC9 Ki\u1EC3m so\xE1t chi nh\xE1nh m\u1EDBi c\xF3 quy\u1EC1n \u0111\u1ED3ng \xFD x\u1EED l\xFD l\u1ED7i.");
+              return deny(403, "FORBIDDEN", "Ch\u1EC9 Ki\u1EC3m so\xE1t chi nh\xE1nh m\u1EDBi c\xF3 quy\u1EC1n \u0111\u1ED3ng \xFD x\u1EED l\xFD l\u1ED7i.");
             }
-            this.assertSelectedApprover(finding, user, "branchControllerUserId", "BRANCH_CONTROLLER", "ng\u01B0\u1EDDi ki\u1EC3m so\xE1t chi nh\xE1nh");
-            break;
+            return this.approverDenial(finding, user, "branchControllerUserId", "BRANCH_CONTROLLER", "ng\u01B0\u1EDDi ki\u1EC3m so\xE1t chi nh\xE1nh");
           }
           case "BRANCH_CONTROL_REJECT": {
             if (finding.workflowStatus !== "SUBMITTED_BRANCH") {
-              throw new Error(`409: INVALID_TRANSITION \u2014 H\u1ED3 s\u01A1 ph\u1EA3i \u1EDF tr\u1EA1ng th\xE1i CH\u1EDC KI\u1EC2M SO\xC1T CHI NH\xC1NH (hi\u1EC7n t\u1EA1i: ${finding.workflowStatus})`);
+              return deny(409, "INVALID_TRANSITION", `H\u1ED3 s\u01A1 ph\u1EA3i \u1EDF tr\u1EA1ng th\xE1i CH\u1EDC KI\u1EC2M SO\xC1T CHI NH\xC1NH (hi\u1EC7n t\u1EA1i: ${finding.workflowStatus})`);
             }
             if (!user.roles.includes("BRANCH_CONTROLLER")) {
-              throw new Error("403: FORBIDDEN \u2014 Ch\u1EC9 Ki\u1EC3m so\xE1t chi nh\xE1nh m\u1EDBi c\xF3 quy\u1EC1n chuy\u1EC3n tr\u1EA3 h\u1ED3 s\u01A1.");
+              return deny(403, "FORBIDDEN", "Ch\u1EC9 Ki\u1EC3m so\xE1t chi nh\xE1nh m\u1EDBi c\xF3 quy\u1EC1n chuy\u1EC3n tr\u1EA3 h\u1ED3 s\u01A1.");
             }
-            this.assertSelectedApprover(finding, user, "branchControllerUserId", "BRANCH_CONTROLLER", "ng\u01B0\u1EDDi ki\u1EC3m so\xE1t chi nh\xE1nh");
-            break;
+            return this.approverDenial(finding, user, "branchControllerUserId", "BRANCH_CONTROLLER", "ng\u01B0\u1EDDi ki\u1EC3m so\xE1t chi nh\xE1nh");
           }
           case "BRANCH_LEADER_APPROVE": {
             if (finding.workflowStatus !== "SUBMITTED_BRANCH_LEADER") {
-              throw new Error(`409: INVALID_TRANSITION \u2014 H\u1ED3 s\u01A1 ph\u1EA3i \u1EDF tr\u1EA1ng th\xE1i CH\u1EDC L\xC3NH \u0110\u1EA0O CHI NH\xC1NH (hi\u1EC7n t\u1EA1i: ${finding.workflowStatus})`);
+              return deny(409, "INVALID_TRANSITION", `H\u1ED3 s\u01A1 ph\u1EA3i \u1EDF tr\u1EA1ng th\xE1i CH\u1EDC L\xC3NH \u0110\u1EA0O CHI NH\xC1NH (hi\u1EC7n t\u1EA1i: ${finding.workflowStatus})`);
             }
             if (!user.roles.includes("BRANCH_LEADER")) {
-              throw new Error("403: FORBIDDEN \u2014 Ch\u1EC9 L\xE3nh \u0111\u1EA1o chi nh\xE1nh m\u1EDBi c\xF3 quy\u1EC1n ph\xEA duy\u1EC7t b\u01B0\u1EDBc n\xE0y.");
+              return deny(403, "FORBIDDEN", "Ch\u1EC9 L\xE3nh \u0111\u1EA1o chi nh\xE1nh m\u1EDBi c\xF3 quy\u1EC1n ph\xEA duy\u1EC7t b\u01B0\u1EDBc n\xE0y.");
             }
-            this.assertSelectedApprover(finding, user, "branchLeaderUserId", "BRANCH_LEADER", "l\xE3nh \u0111\u1EA1o chi nh\xE1nh");
-            break;
+            return this.approverDenial(finding, user, "branchLeaderUserId", "BRANCH_LEADER", "l\xE3nh \u0111\u1EA1o chi nh\xE1nh");
           }
           case "BRANCH_LEADER_REJECT": {
             if (finding.workflowStatus !== "SUBMITTED_BRANCH_LEADER") {
-              throw new Error(`409: INVALID_TRANSITION \u2014 H\u1ED3 s\u01A1 ph\u1EA3i \u1EDF tr\u1EA1ng th\xE1i CH\u1EDC L\xC3NH \u0110\u1EA0O CHI NH\xC1NH (hi\u1EC7n t\u1EA1i: ${finding.workflowStatus})`);
+              return deny(409, "INVALID_TRANSITION", `H\u1ED3 s\u01A1 ph\u1EA3i \u1EDF tr\u1EA1ng th\xE1i CH\u1EDC L\xC3NH \u0110\u1EA0O CHI NH\xC1NH (hi\u1EC7n t\u1EA1i: ${finding.workflowStatus})`);
             }
             if (!user.roles.includes("BRANCH_LEADER")) {
-              throw new Error("403: FORBIDDEN \u2014 Ch\u1EC9 L\xE3nh \u0111\u1EA1o chi nh\xE1nh m\u1EDBi c\xF3 quy\u1EC1n chuy\u1EC3n tr\u1EA3 h\u1ED3 s\u01A1.");
+              return deny(403, "FORBIDDEN", "Ch\u1EC9 L\xE3nh \u0111\u1EA1o chi nh\xE1nh m\u1EDBi c\xF3 quy\u1EC1n chuy\u1EC3n tr\u1EA3 h\u1ED3 s\u01A1.");
             }
-            this.assertSelectedApprover(finding, user, "branchLeaderUserId", "BRANCH_LEADER", "l\xE3nh \u0111\u1EA1o chi nh\xE1nh");
-            break;
+            return this.approverDenial(finding, user, "branchLeaderUserId", "BRANCH_LEADER", "l\xE3nh \u0111\u1EA1o chi nh\xE1nh");
           }
           case "INTERNAL_WAIVE": {
             if (finding.workflowStatus !== "SUBMITTED_INTERNAL") {
-              throw new Error(`409: INVALID_TRANSITION \u2014 H\u1ED3 s\u01A1 ph\u1EA3i \u0111\u01B0\u1EE3c Ki\u1EC3m so\xE1t chi nh\xE1nh chuy\u1EC3n l\xEAn Kh\u1ED1i N\u1ED9i B\u1ED9 tr\u01B0\u1EDBc khi b\u1ECF l\u1ED7i (hi\u1EC7n t\u1EA1i: ${finding.workflowStatus})`);
+              return deny(409, "INVALID_TRANSITION", `H\u1ED3 s\u01A1 ph\u1EA3i \u0111\u01B0\u1EE3c Ki\u1EC3m so\xE1t chi nh\xE1nh chuy\u1EC3n l\xEAn Kh\u1ED1i N\u1ED9i B\u1ED9 tr\u01B0\u1EDBc khi b\u1ECF l\u1ED7i (hi\u1EC7n t\u1EA1i: ${finding.workflowStatus})`);
             }
             if (!user.roles.includes("INTERNAL_APPROVER") && !user.roles.includes("SUPERVISOR")) {
-              throw new Error("403: FORBIDDEN \u2014 Ch\u1EC9 Kh\u1ED1i N\u1ED9i B\u1ED9 / L\xE3nh \u0111\u1EA1o m\u1EDBi c\xF3 quy\u1EC1n ph\xEA duy\u1EC7t b\u1ECF l\u1ED7i.");
+              return deny(403, "FORBIDDEN", "Ch\u1EC9 Kh\u1ED1i N\u1ED9i B\u1ED9 / L\xE3nh \u0111\u1EA1o m\u1EDBi c\xF3 quy\u1EC1n ph\xEA duy\u1EC7t b\u1ECF l\u1ED7i.");
             }
-            this.assertSelectedApprover(finding, user, "internalApproverUserId", "INTERNAL_APPROVER", "ng\u01B0\u1EDDi duy\u1EC7t n\u1ED9i b\u1ED9");
-            break;
+            return this.approverDenial(finding, user, "internalApproverUserId", "INTERNAL_APPROVER", "ng\u01B0\u1EDDi duy\u1EC7t n\u1ED9i b\u1ED9");
           }
           case "INTERNAL_REJECT": {
             if (finding.workflowStatus !== "SUBMITTED_INTERNAL") {
-              throw new Error(`409: INVALID_TRANSITION \u2014 H\u1ED3 s\u01A1 ph\u1EA3i \u1EDF tr\u1EA1ng th\xE1i CH\u1EDC N\u1ED8I B\u1ED8 DUY\u1EC6T (hi\u1EC7n t\u1EA1i: ${finding.workflowStatus})`);
+              return deny(409, "INVALID_TRANSITION", `H\u1ED3 s\u01A1 ph\u1EA3i \u1EDF tr\u1EA1ng th\xE1i CH\u1EDC N\u1ED8I B\u1ED8 DUY\u1EC6T (hi\u1EC7n t\u1EA1i: ${finding.workflowStatus})`);
             }
             if (!user.roles.includes("INTERNAL_APPROVER") && !user.roles.includes("SUPERVISOR")) {
-              throw new Error("403: FORBIDDEN \u2014 Ch\u1EC9 Kh\u1ED1i N\u1ED9i B\u1ED9 m\u1EDBi c\xF3 quy\u1EC1n t\u1EEB ch\u1ED1i b\u1ECF l\u1ED7i.");
+              return deny(403, "FORBIDDEN", "Ch\u1EC9 Kh\u1ED1i N\u1ED9i B\u1ED9 m\u1EDBi c\xF3 quy\u1EC1n t\u1EEB ch\u1ED1i b\u1ECF l\u1ED7i.");
             }
-            this.assertSelectedApprover(finding, user, "internalApproverUserId", "INTERNAL_APPROVER", "ng\u01B0\u1EDDi duy\u1EC7t n\u1ED9i b\u1ED9");
-            break;
+            return this.approverDenial(finding, user, "internalApproverUserId", "INTERNAL_APPROVER", "ng\u01B0\u1EDDi duy\u1EC7t n\u1ED9i b\u1ED9");
           }
           default:
-            throw new Error(`400: UNKNOWN_COMMAND \u2014 L\u1EC7nh kh\xF4ng h\u1EE3p l\u1EC7: ${command}`);
+            return deny(400, "UNKNOWN_COMMAND", `L\u1EC7nh kh\xF4ng h\u1EE3p l\u1EC7: ${command}`);
         }
+      }
+      validateTransition(finding, command, user) {
+        const denial = this.transitionDenial(finding, command, user);
+        if (denial) throw new WorkflowError(denial);
+      }
+      /**
+       * Các lệnh chuyển bước mà người dùng này làm được ngay với hồ sơ này. Dùng đúng luật của
+       * validateTransition nên danh sách này, nút trên màn hình và việc chờ xử lý không thể lệch nhau.
+       * Chưa tính điều kiện nội dung như minh chứng hay ý sai sót chưa duyệt; các điều kiện đó vẫn do
+       * từng lệnh kiểm khi thực hiện.
+       */
+      allowedCommands(finding, user) {
+        return stageCommands.filter((command) => this.transitionDenial(finding, command, user) === null);
       }
       executeSubmitBranch(finding, dto, user, workflowType = "TWO_TIER") {
         this.validateTransition(finding, "SUBMIT_BRANCH", user);
         if (dto.expectedVersion !== finding.version) {
-          throw new Error(`409: VERSION_CONFLICT \u2014 H\u1ED3 s\u01A1 \u0111\xE3 b\u1ECB c\u1EADp nh\u1EADt b\u1EDFi ng\u01B0\u1EDDi kh\xE1c (version hi\u1EC7n t\u1EA1i: ${finding.version}, expected: ${dto.expectedVersion})`);
+          throw versionConflict(finding, dto.expectedVersion);
         }
         const updated = {
           ...finding,
@@ -1531,7 +1571,7 @@ var init_workflow_service = __esm({
       executeBranchControlApprove(finding, dto, user) {
         this.validateTransition(finding, "BRANCH_CONTROL_APPROVE", user);
         if (dto.expectedVersion !== finding.version) {
-          throw new Error(`409: VERSION_CONFLICT \u2014 Version conflict (${finding.version} != ${dto.expectedVersion})`);
+          throw versionConflict(finding, dto.expectedVersion);
         }
         const updated = {
           ...finding,
@@ -1544,7 +1584,7 @@ var init_workflow_service = __esm({
       executeBranchControlReject(finding, dto, user) {
         this.validateTransition(finding, "BRANCH_CONTROL_REJECT", user);
         if (dto.expectedVersion !== finding.version) {
-          throw new Error(`409: VERSION_CONFLICT \u2014 Version conflict (${finding.version} != ${dto.expectedVersion})`);
+          throw versionConflict(finding, dto.expectedVersion);
         }
         const updated = {
           ...finding,
@@ -1561,7 +1601,7 @@ var init_workflow_service = __esm({
       executeBranchLeaderApprove(finding, dto, user) {
         this.validateTransition(finding, "BRANCH_LEADER_APPROVE", user);
         if (dto.expectedVersion !== finding.version) {
-          throw new Error(`409: VERSION_CONFLICT \u2014 Version conflict (${finding.version} != ${dto.expectedVersion})`);
+          throw versionConflict(finding, dto.expectedVersion);
         }
         return {
           ...finding,
@@ -1573,7 +1613,7 @@ var init_workflow_service = __esm({
       executeBranchLeaderReject(finding, dto, user) {
         this.validateTransition(finding, "BRANCH_LEADER_REJECT", user);
         if (dto.expectedVersion !== finding.version) {
-          throw new Error(`409: VERSION_CONFLICT \u2014 Version conflict (${finding.version} != ${dto.expectedVersion})`);
+          throw versionConflict(finding, dto.expectedVersion);
         }
         return {
           ...finding,
@@ -1589,7 +1629,7 @@ var init_workflow_service = __esm({
       executeInternalWaive(finding, dto, user) {
         this.validateTransition(finding, "INTERNAL_WAIVE", user);
         if (dto.expectedVersion !== finding.version) {
-          throw new Error(`409: VERSION_CONFLICT \u2014 Version conflict (${finding.version} != ${dto.expectedVersion})`);
+          throw versionConflict(finding, dto.expectedVersion);
         }
         const updated = {
           ...finding,
@@ -1603,7 +1643,7 @@ var init_workflow_service = __esm({
       executeInternalReject(finding, dto, user) {
         this.validateTransition(finding, "INTERNAL_REJECT", user);
         if (dto.expectedVersion !== finding.version) {
-          throw new Error(`409: VERSION_CONFLICT \u2014 Version conflict (${finding.version} != ${dto.expectedVersion})`);
+          throw versionConflict(finding, dto.expectedVersion);
         }
         const updated = {
           ...finding,
@@ -1737,14 +1777,10 @@ var init_three_way_state_merge = __esm({
 import { ZodError } from "zod";
 function workflowErrorToProblem(error) {
   if (error instanceof HttpProblem) return error;
-  const message = error instanceof Error ? error.message : String(error);
-  const match = /^(\d{3}):\s*([A-Z0-9_]+)\s*—\s*(.+)$/s.exec(message);
-  if (!match) {
-    return new HttpProblem(500, "INTERNAL_ERROR", "L\u1ED7i x\u1EED l\xFD workflow", "Kh\xF4ng th\u1EC3 ho\xE0n t\u1EA5t l\u1EC7nh workflow.");
+  if (error instanceof WorkflowError) {
+    return new HttpProblem(error.status, error.code, titleByCode[error.code] ?? "L\u1ED7i workflow", error.message);
   }
-  const status = Number(match[1]);
-  const code = match[2];
-  return new HttpProblem(status, code, titleByCode[code] ?? "L\u1ED7i workflow", match[3]);
+  return new HttpProblem(500, "INTERNAL_ERROR", "L\u1ED7i x\u1EED l\xFD workflow", "Kh\xF4ng th\u1EC3 ho\xE0n t\u1EA5t l\u1EC7nh workflow.");
 }
 function normalizeProblem(error) {
   if (error instanceof HttpProblem) return error;
@@ -1799,6 +1835,7 @@ var init_problem = __esm({
   "server/src/http/problem.ts"() {
     "use strict";
     init_three_way_state_merge();
+    init_workflow_service();
     HttpProblem = class extends Error {
       constructor(status, code, title, detail, invalidParams) {
         super(detail);
@@ -7431,24 +7468,15 @@ function withEvidenceProjection(finding) {
   return { ...finding, ...reportPresentationForFinding(finding), evidenceCount: availableEvidencesForFinding(finding.id).length };
 }
 function isActionableForUser(finding, user) {
-  if (user.roles.includes("BRANCH_INPUT")) {
-    return finding.workflowStatus === "PENDING" || finding.workflowStatus === "REJECTED";
-  }
-  if (user.roles.includes("BRANCH_CONTROLLER")) {
-    return finding.workflowStatus === "SUBMITTED_BRANCH";
-  }
-  if (user.roles.includes("BRANCH_LEADER")) {
-    return finding.workflowStatus === "SUBMITTED_BRANCH_LEADER";
-  }
-  if (user.roles.some((role) => ["SUPERVISOR", "INTERNAL_APPROVER", "INTERNAL_OFFICER"].includes(role))) {
-    return finding.workflowStatus === "SUBMITTED_INTERNAL";
-  }
-  return false;
+  return workflowService.allowedCommands(finding, user).length > 0;
 }
-function withWorkspaceProjection(finding, userId) {
+function withAllowedActions(finding, user) {
+  return { ...finding, allowedActions: workflowService.allowedCommands(finding, user) };
+}
+function withWorkspaceProjection(finding, user) {
   return {
-    ...withEvidenceProjection(finding),
-    isFollowing: findingFollows.some((item) => item.userId === userId && item.findingId === finding.id)
+    ...withAllowedActions(withEvidenceProjection(finding), user),
+    isFollowing: findingFollows.some((item) => item.userId === user.id && item.findingId === finding.id)
   };
 }
 function workspaceTargetKey(target) {
@@ -8461,11 +8489,11 @@ function canClearTestAuditEvents() {
 }
 function getMyWorkForUser(user) {
   const scoped = filterFindingsByScope(findings, user);
-  const actionable = scoped.filter((finding) => isActionableForUser(finding, user)).map((finding) => withWorkspaceProjection(finding, user.id)).sort((left, right) => left.deadlineDate.localeCompare(right.deadlineDate));
+  const actionable = scoped.filter((finding) => isActionableForUser(finding, user)).map((finding) => withWorkspaceProjection(finding, user)).sort((left, right) => left.deadlineDate.localeCompare(right.deadlineDate));
   const followingIds = new Set(
     findingFollows.filter((item) => item.userId === user.id).map((item) => item.findingId)
   );
-  const following = scoped.filter((finding) => followingIds.has(finding.id)).map((finding) => withWorkspaceProjection(finding, user.id)).sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
+  const following = scoped.filter((finding) => followingIds.has(finding.id)).map((finding) => withWorkspaceProjection(finding, user)).sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
   const accepted = workspaceAccepted.filter((target) => target.userId === user.id).map((target) => projectWorkspaceTarget(target, user)).filter((target) => Boolean(target)).sort((left, right) => right.createdAt.localeCompare(left.createdAt));
   const watchTargets = sortWatchTargets(workspaceWatchTargets.filter((target) => target.userId === user.id).map((target) => projectWorkspaceTarget(target, user)).filter((target) => Boolean(target)));
   return { actionable, following, accepted, watchTargets };
@@ -11354,7 +11382,7 @@ var init_app = __esm({
       if (findingsReadPath === "sql" && findingRecords) {
         const page1 = await findingRecords.list({ user, query, page, limit, cursor });
         return {
-          items: page1.items.map(withEvidenceProjection),
+          items: page1.items.map((item) => withAllowedActions(withEvidenceProjection(item), user)),
           total: page1.total,
           page,
           limit,
@@ -11367,7 +11395,7 @@ var init_app = __esm({
       }
       const result = applyFindingQueryFilters(filterFindingsByScope(findings, user), query);
       const total = result.length;
-      const items = result.slice(offset, offset + limit).map(withEvidenceProjection);
+      const items = result.slice(offset, offset + limit).map((item) => withAllowedActions(withEvidenceProjection(item), user));
       return {
         items,
         total,
@@ -11384,6 +11412,7 @@ var init_app = __esm({
       return {
         ...found,
         ...reportPresentationForFinding(found),
+        allowedActions: workflowService.allowedCommands(found, user),
         evidenceCount: availableEvidencesForFinding(found.id).length,
         evidences: findingEvidences,
         history: findingHistory
@@ -11487,6 +11516,7 @@ var init_app = __esm({
       const customerFindings = accessibleFindings.filter((item) => !req.query.branchCode || item.branchCode === req.query.branchCode).map((item) => ({
         ...item,
         ...reportPresentationForFinding(item),
+        allowedActions: workflowService.allowedCommands(item, user),
         evidenceCount: availableEvidencesForFinding(item.id).length,
         evidences: visibleEvidencesForFinding(item.id),
         history: workflowEvents.filter((event) => event.findingId === item.id)
@@ -12007,8 +12037,9 @@ var init_app = __esm({
           notes: `${dto.resolutionNotes}${recipientNote(updated)}`,
           createdAt: (/* @__PURE__ */ new Date()).toISOString()
         });
-        await persistLocalState({ completeIdempotency: { context: idempotency, response: finding } });
-        return finding;
+        const response = withAllowedActions(finding, user);
+        await persistLocalState({ completeIdempotency: { context: idempotency, response } });
+        return response;
       } catch (err) {
         throw workflowErrorToProblem(err);
       }
@@ -12038,8 +12069,9 @@ var init_app = __esm({
           notes: `${dto.notes || "Ki\u1EC3m so\xE1t chi nh\xE1nh \u0111\u1ED3ng \xFD h\u1ED3 s\u01A1 kh\u1EAFc ph\u1EE5c."}${recipientNote(updated)}`,
           createdAt: (/* @__PURE__ */ new Date()).toISOString()
         });
-        await persistLocalState({ completeIdempotency: { context: idempotency, response: finding } });
-        return finding;
+        const response = withAllowedActions(finding, user);
+        await persistLocalState({ completeIdempotency: { context: idempotency, response } });
+        return response;
       } catch (err) {
         throw workflowErrorToProblem(err);
       }
@@ -12067,8 +12099,9 @@ var init_app = __esm({
           rejectedFromStage: "BRANCH_CONTROL_REVIEW",
           createdAt: (/* @__PURE__ */ new Date()).toISOString()
         });
-        await persistLocalState({ completeIdempotency: { context: idempotency, response: finding } });
-        return finding;
+        const response = withAllowedActions(finding, user);
+        await persistLocalState({ completeIdempotency: { context: idempotency, response } });
+        return response;
       } catch (err) {
         throw workflowErrorToProblem(err);
       }
@@ -12098,8 +12131,9 @@ var init_app = __esm({
           notes: `${dto.notes || "L\xE3nh \u0111\u1EA1o chi nh\xE1nh \u0111\u1ED3ng \xFD chuy\u1EC3n h\u1ED3 s\u01A1 l\xEAn Kh\u1ED1i N\u1ED9i B\u1ED9."}${recipientNote(updated)}`,
           createdAt: (/* @__PURE__ */ new Date()).toISOString()
         });
-        await persistLocalState({ completeIdempotency: { context: idempotency, response: finding } });
-        return finding;
+        const response = withAllowedActions(finding, user);
+        await persistLocalState({ completeIdempotency: { context: idempotency, response } });
+        return response;
       } catch (err) {
         throw workflowErrorToProblem(err);
       }
@@ -12127,8 +12161,9 @@ var init_app = __esm({
           rejectedFromStage: "BRANCH_LEADER_REVIEW",
           createdAt: (/* @__PURE__ */ new Date()).toISOString()
         });
-        await persistLocalState({ completeIdempotency: { context: idempotency, response: finding } });
-        return finding;
+        const response = withAllowedActions(finding, user);
+        await persistLocalState({ completeIdempotency: { context: idempotency, response } });
+        return response;
       } catch (err) {
         throw workflowErrorToProblem(err);
       }
@@ -12157,8 +12192,9 @@ var init_app = __esm({
           notes: `S\u1ED1 c\xF4ng v\u0103n ch\u1EA5p thu\u1EADn b\u1ECF l\u1ED7i: ${dto.decisionNumber}. ${dto.notes || ""}`,
           createdAt: (/* @__PURE__ */ new Date()).toISOString()
         });
-        await persistLocalState({ completeIdempotency: { context: idempotency, response: finding } });
-        return finding;
+        const response = withAllowedActions(finding, user);
+        await persistLocalState({ completeIdempotency: { context: idempotency, response } });
+        return response;
       } catch (err) {
         throw workflowErrorToProblem(err);
       }
@@ -12186,8 +12222,9 @@ var init_app = __esm({
           rejectedFromStage: "INTERNAL_REVIEW",
           createdAt: (/* @__PURE__ */ new Date()).toISOString()
         });
-        await persistLocalState({ completeIdempotency: { context: idempotency, response: finding } });
-        return finding;
+        const response = withAllowedActions(finding, user);
+        await persistLocalState({ completeIdempotency: { context: idempotency, response } });
+        return response;
       } catch (err) {
         throw workflowErrorToProblem(err);
       }

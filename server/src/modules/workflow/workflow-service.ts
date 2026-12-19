@@ -8,20 +8,51 @@ import {
   InternalWaiveCommandDTO, 
   InternalRejectCommandDTO,
   UserProfile,
-  Finding
+  Finding,
+  StageCommand,
+  stageCommands,
 } from '../../../../shared/contracts';
 
+/** Lý do một lệnh bị từ chối: mã HTTP, mã lỗi giữ nguyên với bên ngoài, và câu giải thích cho người dùng. */
+export interface WorkflowDenial {
+  status: number;
+  code: string;
+  detail: string;
+}
+
+const deny = (status: number, code: string, detail: string): WorkflowDenial => ({ status, code, detail });
+
+/** Lỗi nghiệp vụ của workflow. Mã và trạng thái HTTP là trường riêng, không nằm trong chuỗi thông điệp. */
+export class WorkflowError extends Error {
+  public readonly status: number;
+  public readonly code: string;
+
+  constructor(denial: WorkflowDenial) {
+    super(denial.detail);
+    this.name = 'WorkflowError';
+    this.status = denial.status;
+    this.code = denial.code;
+  }
+}
+
+const versionConflict = (finding: Pick<Finding, 'version'>, expectedVersion: number): WorkflowError => new WorkflowError(deny(
+  409,
+  'VERSION_CONFLICT',
+  `Hồ sơ đã được người khác cập nhật (phiên bản hiện tại ${finding.version}, bạn đang xem ${expectedVersion}). Hãy tải lại rồi thử lại.`,
+));
+
 export class WorkflowCommandService {
-  private assertSelectedApprover(
+  /** Lý do từ chối nếu người dùng không phải người được giao ở bước này, ngược lại null. */
+  private approverDenial(
     finding: Finding,
     user: UserProfile,
     field: 'branchControllerUserId' | 'branchLeaderUserId' | 'internalApproverUserId',
     stage: 'BRANCH_CONTROLLER' | 'BRANCH_LEADER' | 'INTERNAL_APPROVER',
     label: string,
-  ): void {
+  ): WorkflowDenial | null {
     const selectedUserId = finding.approvalRoute?.[field];
     if (selectedUserId && selectedUserId !== user.id) {
-      throw new Error(`403: APPROVER_NOT_ASSIGNED — Hồ sơ này được phân cho ${label} khác duyệt.`);
+      return deny(403, 'APPROVER_NOT_ASSIGNED', `Hồ sơ này được phân cho ${label} khác duyệt.`);
     }
     const latestAssignment = finding.approvalRoute?.assignmentHistory
       ?.filter(assignment => assignment.stage === stage)
@@ -33,8 +64,9 @@ export class WorkflowCommandService {
       && latestAssignment.assignedUserId === selectedUserId
       && Date.parse(latestAssignment.validUntil) <= Date.now()
     ) {
-      throw new Error(`409: APPROVAL_ASSIGNMENT_EXPIRED — Thời hạn được giao cho ${label} đã kết thúc; quản trị viên phải giao lại người duyệt.`);
+      return deny(409, 'APPROVAL_ASSIGNMENT_EXPIRED', `Thời hạn được giao cho ${label} đã kết thúc; quản trị viên phải giao lại người duyệt.`);
     }
+    return null;
   }
 
   /**
@@ -63,88 +95,102 @@ export class WorkflowCommandService {
     }
   }
 
-  public validateTransition(
-    finding: Finding,
-    command: string,
-    user: UserProfile
-  ): void {
+  /**
+   * Nguồn duy nhất cho câu hỏi "người này làm được lệnh này với hồ sơ này không". Trả về lý do từ
+   * chối có cấu trúc (mã HTTP, mã lỗi, câu giải thích) hoặc null nếu được.
+   * Không ném lỗi để màn hình danh sách hỏi được cho hàng nghìn hồ sơ mà không tốn chi phí tạo lỗi.
+   */
+  private transitionDenial(finding: Finding, command: string, user: UserProfile): WorkflowDenial | null {
     if (finding.workflowStatus === 'WAIVED_RESOLVED') {
-      throw new Error('409: FINDING_IS_TERMINAL — Hồ sơ đã được bỏ lỗi vĩnh viễn, không thể chỉnh sửa.');
+      return deny(409, 'FINDING_IS_TERMINAL', 'Hồ sơ đã được bỏ lỗi vĩnh viễn, không thể chỉnh sửa.');
     }
 
     switch (command) {
       case 'SUBMIT_BRANCH': {
         if (finding.workflowStatus !== 'PENDING' && finding.workflowStatus !== 'REJECTED') {
-          throw new Error(`409: INVALID_TRANSITION — Không thể nộp duyệt từ trạng thái ${finding.workflowStatus}`);
+          return deny(409, 'INVALID_TRANSITION', `Không thể nộp duyệt từ trạng thái ${finding.workflowStatus}`);
         }
         if (!user.roles.includes('BRANCH_INPUT')) {
-          throw new Error('403: FORBIDDEN — Chỉ Cán bộ Chi nhánh mới được thực hiện nộp hồ sơ.');
+          return deny(403, 'FORBIDDEN', 'Chỉ Cán bộ Chi nhánh mới được thực hiện nộp hồ sơ.');
         }
-        break;
+        return null;
       }
       case 'BRANCH_CONTROL_APPROVE': {
         if (finding.workflowStatus !== 'SUBMITTED_BRANCH') {
-          throw new Error(`409: INVALID_TRANSITION — Hồ sơ phải ở trạng thái CHỜ KIỂM SOÁT CHI NHÁNH (hiện tại: ${finding.workflowStatus})`);
+          return deny(409, 'INVALID_TRANSITION', `Hồ sơ phải ở trạng thái CHỜ KIỂM SOÁT CHI NHÁNH (hiện tại: ${finding.workflowStatus})`);
         }
         if (!user.roles.includes('BRANCH_CONTROLLER')) {
-          throw new Error('403: FORBIDDEN — Chỉ Kiểm soát chi nhánh mới có quyền đồng ý xử lý lỗi.');
+          return deny(403, 'FORBIDDEN', 'Chỉ Kiểm soát chi nhánh mới có quyền đồng ý xử lý lỗi.');
         }
-        this.assertSelectedApprover(finding, user, 'branchControllerUserId', 'BRANCH_CONTROLLER', 'người kiểm soát chi nhánh');
-        break;
+        return this.approverDenial(finding, user, 'branchControllerUserId', 'BRANCH_CONTROLLER', 'người kiểm soát chi nhánh');
       }
       case 'BRANCH_CONTROL_REJECT': {
         if (finding.workflowStatus !== 'SUBMITTED_BRANCH') {
-          throw new Error(`409: INVALID_TRANSITION — Hồ sơ phải ở trạng thái CHỜ KIỂM SOÁT CHI NHÁNH (hiện tại: ${finding.workflowStatus})`);
+          return deny(409, 'INVALID_TRANSITION', `Hồ sơ phải ở trạng thái CHỜ KIỂM SOÁT CHI NHÁNH (hiện tại: ${finding.workflowStatus})`);
         }
         if (!user.roles.includes('BRANCH_CONTROLLER')) {
-          throw new Error('403: FORBIDDEN — Chỉ Kiểm soát chi nhánh mới có quyền chuyển trả hồ sơ.');
+          return deny(403, 'FORBIDDEN', 'Chỉ Kiểm soát chi nhánh mới có quyền chuyển trả hồ sơ.');
         }
-        this.assertSelectedApprover(finding, user, 'branchControllerUserId', 'BRANCH_CONTROLLER', 'người kiểm soát chi nhánh');
-        break;
+        return this.approverDenial(finding, user, 'branchControllerUserId', 'BRANCH_CONTROLLER', 'người kiểm soát chi nhánh');
       }
       case 'BRANCH_LEADER_APPROVE': {
         if (finding.workflowStatus !== 'SUBMITTED_BRANCH_LEADER') {
-          throw new Error(`409: INVALID_TRANSITION — Hồ sơ phải ở trạng thái CHỜ LÃNH ĐẠO CHI NHÁNH (hiện tại: ${finding.workflowStatus})`);
+          return deny(409, 'INVALID_TRANSITION', `Hồ sơ phải ở trạng thái CHỜ LÃNH ĐẠO CHI NHÁNH (hiện tại: ${finding.workflowStatus})`);
         }
         if (!user.roles.includes('BRANCH_LEADER')) {
-          throw new Error('403: FORBIDDEN — Chỉ Lãnh đạo chi nhánh mới có quyền phê duyệt bước này.');
+          return deny(403, 'FORBIDDEN', 'Chỉ Lãnh đạo chi nhánh mới có quyền phê duyệt bước này.');
         }
-        this.assertSelectedApprover(finding, user, 'branchLeaderUserId', 'BRANCH_LEADER', 'lãnh đạo chi nhánh');
-        break;
+        return this.approverDenial(finding, user, 'branchLeaderUserId', 'BRANCH_LEADER', 'lãnh đạo chi nhánh');
       }
       case 'BRANCH_LEADER_REJECT': {
         if (finding.workflowStatus !== 'SUBMITTED_BRANCH_LEADER') {
-          throw new Error(`409: INVALID_TRANSITION — Hồ sơ phải ở trạng thái CHỜ LÃNH ĐẠO CHI NHÁNH (hiện tại: ${finding.workflowStatus})`);
+          return deny(409, 'INVALID_TRANSITION', `Hồ sơ phải ở trạng thái CHỜ LÃNH ĐẠO CHI NHÁNH (hiện tại: ${finding.workflowStatus})`);
         }
         if (!user.roles.includes('BRANCH_LEADER')) {
-          throw new Error('403: FORBIDDEN — Chỉ Lãnh đạo chi nhánh mới có quyền chuyển trả hồ sơ.');
+          return deny(403, 'FORBIDDEN', 'Chỉ Lãnh đạo chi nhánh mới có quyền chuyển trả hồ sơ.');
         }
-        this.assertSelectedApprover(finding, user, 'branchLeaderUserId', 'BRANCH_LEADER', 'lãnh đạo chi nhánh');
-        break;
+        return this.approverDenial(finding, user, 'branchLeaderUserId', 'BRANCH_LEADER', 'lãnh đạo chi nhánh');
       }
       case 'INTERNAL_WAIVE': {
         if (finding.workflowStatus !== 'SUBMITTED_INTERNAL') {
-          throw new Error(`409: INVALID_TRANSITION — Hồ sơ phải được Kiểm soát chi nhánh chuyển lên Khối Nội Bộ trước khi bỏ lỗi (hiện tại: ${finding.workflowStatus})`);
+          return deny(409, 'INVALID_TRANSITION', `Hồ sơ phải được Kiểm soát chi nhánh chuyển lên Khối Nội Bộ trước khi bỏ lỗi (hiện tại: ${finding.workflowStatus})`);
         }
         if (!user.roles.includes('INTERNAL_APPROVER') && !user.roles.includes('SUPERVISOR')) {
-          throw new Error('403: FORBIDDEN — Chỉ Khối Nội Bộ / Lãnh đạo mới có quyền phê duyệt bỏ lỗi.');
+          return deny(403, 'FORBIDDEN', 'Chỉ Khối Nội Bộ / Lãnh đạo mới có quyền phê duyệt bỏ lỗi.');
         }
-        this.assertSelectedApprover(finding, user, 'internalApproverUserId', 'INTERNAL_APPROVER', 'người duyệt nội bộ');
-        break;
+        return this.approverDenial(finding, user, 'internalApproverUserId', 'INTERNAL_APPROVER', 'người duyệt nội bộ');
       }
       case 'INTERNAL_REJECT': {
         if (finding.workflowStatus !== 'SUBMITTED_INTERNAL') {
-          throw new Error(`409: INVALID_TRANSITION — Hồ sơ phải ở trạng thái CHỜ NỘI BỘ DUYỆT (hiện tại: ${finding.workflowStatus})`);
+          return deny(409, 'INVALID_TRANSITION', `Hồ sơ phải ở trạng thái CHỜ NỘI BỘ DUYỆT (hiện tại: ${finding.workflowStatus})`);
         }
         if (!user.roles.includes('INTERNAL_APPROVER') && !user.roles.includes('SUPERVISOR')) {
-          throw new Error('403: FORBIDDEN — Chỉ Khối Nội Bộ mới có quyền từ chối bỏ lỗi.');
+          return deny(403, 'FORBIDDEN', 'Chỉ Khối Nội Bộ mới có quyền từ chối bỏ lỗi.');
         }
-        this.assertSelectedApprover(finding, user, 'internalApproverUserId', 'INTERNAL_APPROVER', 'người duyệt nội bộ');
-        break;
+        return this.approverDenial(finding, user, 'internalApproverUserId', 'INTERNAL_APPROVER', 'người duyệt nội bộ');
       }
       default:
-        throw new Error(`400: UNKNOWN_COMMAND — Lệnh không hợp lệ: ${command}`);
+        return deny(400, 'UNKNOWN_COMMAND', `Lệnh không hợp lệ: ${command}`);
     }
+  }
+
+  public validateTransition(
+    finding: Finding,
+    command: string,
+    user: UserProfile
+  ): void {
+    const denial = this.transitionDenial(finding, command, user);
+    if (denial) throw new WorkflowError(denial);
+  }
+
+  /**
+   * Các lệnh chuyển bước mà người dùng này làm được ngay với hồ sơ này. Dùng đúng luật của
+   * validateTransition nên danh sách này, nút trên màn hình và việc chờ xử lý không thể lệch nhau.
+   * Chưa tính điều kiện nội dung như minh chứng hay ý sai sót chưa duyệt; các điều kiện đó vẫn do
+   * từng lệnh kiểm khi thực hiện.
+   */
+  public allowedCommands(finding: Finding, user: UserProfile): StageCommand[] {
+    return stageCommands.filter(command => this.transitionDenial(finding, command, user) === null);
   }
 
   public executeSubmitBranch(
@@ -155,7 +201,7 @@ export class WorkflowCommandService {
   ): Finding {
     this.validateTransition(finding, 'SUBMIT_BRANCH', user);
     if (dto.expectedVersion !== finding.version) {
-      throw new Error(`409: VERSION_CONFLICT — Hồ sơ đã bị cập nhật bởi người khác (version hiện tại: ${finding.version}, expected: ${dto.expectedVersion})`);
+      throw versionConflict(finding, dto.expectedVersion);
     }
 
     const updated: Finding = {
@@ -176,7 +222,7 @@ export class WorkflowCommandService {
   public executeBranchControlApprove(finding: Finding, dto: BranchControlApproveCommandDTO, user: UserProfile): Finding {
     this.validateTransition(finding, 'BRANCH_CONTROL_APPROVE', user);
     if (dto.expectedVersion !== finding.version) {
-      throw new Error(`409: VERSION_CONFLICT — Version conflict (${finding.version} != ${dto.expectedVersion})`);
+      throw versionConflict(finding, dto.expectedVersion);
     }
 
     const updated: Finding = {
@@ -192,7 +238,7 @@ export class WorkflowCommandService {
   public executeBranchControlReject(finding: Finding, dto: BranchControlRejectCommandDTO, user: UserProfile): Finding {
     this.validateTransition(finding, 'BRANCH_CONTROL_REJECT', user);
     if (dto.expectedVersion !== finding.version) {
-      throw new Error(`409: VERSION_CONFLICT — Version conflict (${finding.version} != ${dto.expectedVersion})`);
+      throw versionConflict(finding, dto.expectedVersion);
     }
 
     const updated: Finding = {
@@ -212,7 +258,7 @@ export class WorkflowCommandService {
   public executeBranchLeaderApprove(finding: Finding, dto: BranchLeaderApproveCommandDTO, user: UserProfile): Finding {
     this.validateTransition(finding, 'BRANCH_LEADER_APPROVE', user);
     if (dto.expectedVersion !== finding.version) {
-      throw new Error(`409: VERSION_CONFLICT — Version conflict (${finding.version} != ${dto.expectedVersion})`);
+      throw versionConflict(finding, dto.expectedVersion);
     }
 
     return {
@@ -226,7 +272,7 @@ export class WorkflowCommandService {
   public executeBranchLeaderReject(finding: Finding, dto: BranchLeaderRejectCommandDTO, user: UserProfile): Finding {
     this.validateTransition(finding, 'BRANCH_LEADER_REJECT', user);
     if (dto.expectedVersion !== finding.version) {
-      throw new Error(`409: VERSION_CONFLICT — Version conflict (${finding.version} != ${dto.expectedVersion})`);
+      throw versionConflict(finding, dto.expectedVersion);
     }
 
     return {
@@ -244,7 +290,7 @@ export class WorkflowCommandService {
   public executeInternalWaive(finding: Finding, dto: InternalWaiveCommandDTO, user: UserProfile): Finding {
     this.validateTransition(finding, 'INTERNAL_WAIVE', user);
     if (dto.expectedVersion !== finding.version) {
-      throw new Error(`409: VERSION_CONFLICT — Version conflict (${finding.version} != ${dto.expectedVersion})`);
+      throw versionConflict(finding, dto.expectedVersion);
     }
 
     const updated: Finding = {
@@ -261,7 +307,7 @@ export class WorkflowCommandService {
   public executeInternalReject(finding: Finding, dto: InternalRejectCommandDTO, user: UserProfile): Finding {
     this.validateTransition(finding, 'INTERNAL_REJECT', user);
     if (dto.expectedVersion !== finding.version) {
-      throw new Error(`409: VERSION_CONFLICT — Version conflict (${finding.version} != ${dto.expectedVersion})`);
+      throw versionConflict(finding, dto.expectedVersion);
     }
 
     // Hồ sơ trả về chi nhánh; nộp lại phải qua Kiểm soát chi nhánh.
