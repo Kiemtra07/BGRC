@@ -9,6 +9,8 @@ import {
 import { ReportPropertiesPanel } from './ReportPropertiesPanel';
 import { ReportFieldChips } from './ReportFieldChips';
 import { api } from '../../services/api';
+import { DateInput } from '../common/DateInput';
+import { formatDate, formatFilterBound } from '../../../shared/date-format';
 
 const ReportCrosstab = lazy(async () => {
   const module = await import('./ReportVisualizations');
@@ -685,7 +687,7 @@ const DrillPanel: React.FC<{ groupLabel: string; loading: boolean; result: Repor
             <td className="px-3 py-2 text-slate-700">{row.branchCode} · {row.branchName}{row.department ? <span className="block text-xs text-slate-500">{row.department}</span> : null}</td>
             <td className="px-3 py-2"><span className="block font-semibold text-slate-800">{row.errorCode}</span><span className="block max-w-[16rem] truncate text-xs text-slate-500">{row.errorTitle}</span></td>
             <td className="px-3 py-2 text-slate-700">{row.workflowStatusLabel}<span className="block text-xs text-slate-500">{row.slaStatusLabel}</span></td>
-            <td className="px-3 py-2 text-slate-700">{row.deadlineDate}</td>
+            <td className="px-3 py-2 text-slate-700">{formatDate(row.deadlineDate)}</td>
             <td className="px-3 py-2 text-right font-bold text-brand-600">{row.exposureAmount === undefined ? '-' : `${row.exposureAmount.toLocaleString('vi-VN')} triệu`}</td>
           </tr>)}</tbody>
         </table>}
@@ -796,11 +798,15 @@ const FilterRuleEditor: React.FC<{ index: number; rule: ReportFilterRule; field?
 
 const RuleValueEditor: React.FC<{ rule: ReportFilterRule; field?: ReportFieldDefinition; onChange: (rule: ReportFilterRule) => void }> = ({ rule, field, onChange }) => {
   if (rule.operator === 'op.is_true' || rule.operator === 'op.is_false') return <div className={`${CONTROL_CLASS} flex items-center text-xs text-slate-500`}>Không cần nhập giá trị</div>;
-  const inputType = field?.valueType === 'NUMBER' ? 'number' : field?.valueType === 'DATE' ? 'date' : 'text';
+  const isDate = field?.valueType === 'DATE';
+  const inputType = field?.valueType === 'NUMBER' ? 'number' : 'text';
   const coerce = (value: string): string | number | undefined => value === '' ? undefined : field?.valueType === 'NUMBER' ? Number(value) : value;
-  if (rule.operator === 'op.between') return <div className="grid grid-cols-2 gap-2"><input aria-label="Giá trị từ" type={inputType} value={String(rule.from ?? '')} onChange={event => onChange({ ...rule, from: coerce(event.target.value) as string | number | undefined })} className={CONTROL_CLASS} placeholder="Từ" /><input aria-label="Giá trị đến" type={inputType} value={String(rule.to ?? '')} onChange={event => onChange({ ...rule, to: coerce(event.target.value) as string | number | undefined })} className={CONTROL_CLASS} placeholder="Đến" /></div>;
+  if (rule.operator === 'op.between') return <div className="grid grid-cols-2 gap-2">{isDate
+    ? <><DateInput ariaLabel="Giá trị từ" value={String(rule.from ?? '')} max={rule.to ? String(rule.to) : undefined} onChange={value => onChange({ ...rule, from: value || undefined })} className={CONTROL_CLASS} /><DateInput ariaLabel="Giá trị đến" value={String(rule.to ?? '')} min={rule.from ? String(rule.from) : undefined} onChange={value => onChange({ ...rule, to: value || undefined })} className={CONTROL_CLASS} /></>
+    : <><input aria-label="Giá trị từ" type={inputType} value={String(rule.from ?? '')} onChange={event => onChange({ ...rule, from: coerce(event.target.value) as string | number | undefined })} className={CONTROL_CLASS} placeholder="Từ" /><input aria-label="Giá trị đến" type={inputType} value={String(rule.to ?? '')} onChange={event => onChange({ ...rule, to: coerce(event.target.value) as string | number | undefined })} className={CONTROL_CLASS} placeholder="Đến" /></>}</div>;
   if (rule.operator === 'op.in') return <input aria-label="Danh sách giá trị" value={(rule.values || []).join(', ')} onChange={event => onChange({ ...rule, values: event.target.value.split(',').map(value => value.trim()).filter(Boolean).map(value => field?.valueType === 'NUMBER' ? Number(value) : value) })} className={CONTROL_CLASS} placeholder="Các giá trị, cách nhau bằng dấu phẩy" />;
   if (field?.valueType === 'ENUM' && field.options?.length) return <select aria-label="Giá trị lọc" value={String(rule.value ?? '')} onChange={event => onChange({ ...rule, value: event.target.value || undefined })} className={CONTROL_CLASS}><option value="">Chọn giá trị</option>{field.options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select>;
+  if (isDate) return <DateInput ariaLabel="Giá trị lọc" value={String(rule.value ?? '')} onChange={value => onChange({ ...rule, value: value || undefined })} className={CONTROL_CLASS} />;
   return <input aria-label="Giá trị lọc" type={inputType} value={String(rule.value ?? '')} onChange={event => onChange({ ...rule, value: coerce(event.target.value) })} className={CONTROL_CLASS} placeholder="Nhập giá trị" />;
 };
 
@@ -866,7 +872,8 @@ const metricText = (value: number, key: ReportMetricKey, presentation: ReportPre
 
 const formatMetric = (value: number, metric?: ReportMetricDefinition): string => metric?.unit === 'PERCENT' ? `${value.toLocaleString('vi-VN')}%` : metric?.unit === 'MILLION_VND' ? `${value.toLocaleString('vi-VN')} triệu` : value.toLocaleString('vi-VN');
 const describeRule = (rule: ReportFilterRule, field?: ReportFieldDefinition, operatorLabel?: string): string => {
-  const value = rule.operator === 'op.between' ? `${String(rule.from ?? '...')} đến ${String(rule.to ?? '...')}` : rule.operator === 'op.in' ? (rule.values || []).join(', ') : rule.operator === 'op.is_true' || rule.operator === 'op.is_false' ? '' : String(rule.value ?? '');
+  const isDate = field?.valueType === 'DATE';
+  const value = rule.operator === 'op.between' ? (isDate ? `${formatFilterBound(rule.from as string | undefined)} đến ${formatFilterBound(rule.to as string | undefined)}` : `${String(rule.from ?? '...')} đến ${String(rule.to ?? '...')}`) : rule.operator === 'op.in' ? (rule.values || []).join(', ') : rule.operator === 'op.is_true' || rule.operator === 'op.is_false' ? '' : isDate && rule.value !== undefined ? formatDate(String(rule.value)) : String(rule.value ?? '');
   return `${field?.label || 'Nội dung'} ${operatorLabel || 'phù hợp'}${value ? ` ${value}` : ''}`;
 };
 const defaultExportColumns = (catalog: ReportCatalog): ReportFieldKey[] => {

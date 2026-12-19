@@ -378,7 +378,7 @@ export const ReportFilterRuleSchema = z.object({
     context.addIssue({ code: z.ZodIssueCode.custom, path: ['value'], message: 'Key kiểu NUMBER chỉ nhận giá trị số' });
   }
   if (field.valueType === 'DATE' && supplied.some(value => typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value))) {
-    context.addIssue({ code: z.ZodIssueCode.custom, path: ['value'], message: 'Key kiểu DATE chỉ nhận YYYY-MM-DD' });
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ['value'], message: 'Điều kiện theo ngày chỉ nhận ngày hợp lệ, nhập theo dạng DD/MM/YYYY' });
   }
   if (rule.operator === 'op.between' && rule.from !== undefined && rule.to !== undefined && rule.from > rule.to) {
     context.addIssue({ code: z.ZodIssueCode.custom, path: ['to'], message: 'Giá trị đến phải lớn hơn hoặc bằng giá trị từ' });

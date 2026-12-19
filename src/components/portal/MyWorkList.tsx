@@ -2,6 +2,7 @@ import React from 'react';
 import { ChevronRight, Inbox } from 'lucide-react';
 import type { WorkspaceFinding } from '../../../shared/contracts';
 import { CodeChip, EmptyHint, SlaPill, WorkflowPill } from '../common/StatusPill';
+import { formatDate } from '../../../shared/date-format';
 
 /** Số hồ sơ vẽ ra một lần. Máy chủ đã sắp theo hạn, nên 50 dòng đầu là những việc gấp nhất. */
 const MAX_SHOWN = 50;
@@ -14,7 +15,7 @@ export function describeDeadline(deadlineDate: string, now: Date = new Date()): 
   if (Number.isNaN(deadline.getTime())) return { text: 'Chưa có hạn', late: false };
   const startOfDay = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
   const days = Math.round((startOfDay(deadline) - startOfDay(now)) / DAY_MS);
-  const formatted = deadline.toLocaleDateString('vi-VN');
+  const formatted = formatDate(deadlineDate);
   if (days < 0) return { text: `Quá ${-days} ngày (hạn ${formatted})`, late: true };
   if (days === 0) return { text: `Hạn hôm nay (${formatted})`, late: false };
   return { text: `Còn ${days} ngày (hạn ${formatted})`, late: false };

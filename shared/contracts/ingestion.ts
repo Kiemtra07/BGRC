@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { BUSINESS_LINES, RISK_LEVELS } from './common';
 
 const CalendarDateSchema = z.string()
-  .regex(/^\d{4}-\d{2}-\d{2}$/, 'Ngày phải theo định dạng YYYY-MM-DD')
+  .regex(/^\d{4}-\d{2}-\d{2}$/, 'Ngày phải nhập theo dạng DD/MM/YYYY')
   .refine((value) => {
     const [year, month, day] = value.split('-').map(Number);
     const date = new Date(Date.UTC(year, month - 1, day));

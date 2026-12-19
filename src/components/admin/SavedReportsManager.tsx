@@ -3,6 +3,7 @@ import { Loader2, Pencil, RefreshCw, Trash2 } from 'lucide-react';
 import type { ReportDefinition, UserRole } from '../../../shared/contracts';
 import { userRoleLabels } from '../../content/ui-copy';
 import { api } from '../../services/api';
+import { formatDate } from '../../../shared/date-format';
 
 const SHAREABLE_ROLES: UserRole[] = ['SUPERVISOR', 'INTERNAL_APPROVER', 'INTERNAL_OFFICER', 'BRANCH_CONTROLLER', 'BRANCH_LEADER', 'BRANCH_INPUT', 'VIEWER'];
 const inputClass = 'min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm focus:border-brand-500 focus:outline-none';
@@ -65,7 +66,7 @@ export const SavedReportsManager: React.FC = () => {
                 <td className="px-4 py-3 text-slate-700">{definition.visibility === 'ROLE_SHARED'
                   ? definition.sharedWithRoles.map(role => userRoleLabels[role]).join(', ')
                   : 'Chỉ người tạo'}</td>
-                <td className="px-4 py-3 text-slate-600">{new Date(definition.updatedAt).toLocaleDateString('vi-VN')}</td>
+                <td className="px-4 py-3 text-slate-600">{formatDate(definition.updatedAt)}</td>
                 <td className="px-4 py-3">
                   <div className="flex justify-end gap-2">
                     <button type="button" onClick={() => setEditing(definition)} className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-rule px-3 font-bold text-slate-700 hover:bg-slate-50"><Pencil className="h-3.5 w-3.5" aria-hidden="true" />Sửa</button>

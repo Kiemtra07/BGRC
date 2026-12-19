@@ -18,6 +18,7 @@ import {
 import { EvidenceLoadError, describeEvidenceFailure, evidenceNetworkFailure } from '../lib/evidence-errors';
 import { markCachedResponse, markLiveResponse } from './connection-state';
 import type { DraftChange, DraftEntry } from './grid-drafts';
+import { fileNameDate } from '../../shared/date-format';
 
 export interface StagedFindingImportView {
   batch: ImportBatch;
@@ -229,7 +230,7 @@ export class ApiService {
       const problem = await response.json().catch(() => ({ detail: response.statusText }));
       throw new ApiError(problem.detail || problem.title || 'Không thể tải nhật ký CSV.', response.status, problem.code);
     }
-    saveBlob(await response.blob(), `nhat-ky-xu-ly-${new Date().toISOString().slice(0, 10)}.csv`);
+    saveBlob(await response.blob(), `nhat-ky-xu-ly-${fileNameDate()}.csv`);
   }
   public clearTestAuditEvents = (): Promise<{ cleared: number }> => this.request('/admin/audit-events', { method: 'DELETE' });
   /**
@@ -571,7 +572,7 @@ export class ApiService {
     const query = this.reportQuery(filters);
     const res = await fetch(`${API_BASE}/reports/findings.csv${query ? `?${query}` : ''}`, { credentials: 'same-origin' });
     if (!res.ok) throw new Error('Không thể xuất báo cáo CSV.');
-    saveBlob(await res.blob(), `audit-bgs-findings-${new Date().toISOString().slice(0, 10)}.csv`);
+    saveBlob(await res.blob(), `audit-bgs-findings-${fileNameDate()}.csv`);
   }
   private async downloadReport(request: Omit<ReportExportRequest, 'format'>, format: ReportExportRequest['format']): Promise<void> {
     const res = await fetch(`${API_BASE}/reports/exports`, {
@@ -585,7 +586,7 @@ export class ApiService {
       throw new Error(problem.detail || problem.title || 'Không thể xuất báo cáo.');
     }
     // Tên tệp do máy chủ đặt theo tên báo cáo; thiếu thì dùng tên chung để vẫn tải được.
-    saveBlob(await res.blob(), filenameFromDisposition(res.headers.get('content-disposition')) ?? `audit-bgs-report-${new Date().toISOString().slice(0, 10)}.${format}`);
+    saveBlob(await res.blob(), filenameFromDisposition(res.headers.get('content-disposition')) ?? `audit-bgs-report-${fileNameDate()}.${format}`);
   }
   public async downloadReportCsv(request: Omit<ReportExportRequest, 'format'>): Promise<void> {
     return this.downloadReport(request, 'csv');

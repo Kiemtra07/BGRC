@@ -2,6 +2,7 @@
  * Màn hình đang hiện dữ liệu thật hay bản đã lưu của cổng nội bộ. Cổng gắn dấu `X-Gateway-Cached-At` lên
  * phản hồi lấy từ bộ nhớ đệm khi bản web không với tới được; mọi phản hồi trực tiếp xóa dấu đó.
  */
+import { formatClock, formatDate } from '../../shared/date-format';
 export interface ConnectionSnapshot {
   /** Giờ của bản đã lưu đang hiện, hoặc null khi đang xem dữ liệu trực tiếp. */
   cachedAt: string | null;
@@ -38,7 +39,7 @@ export function offlineNotice(cachedAt: string | null): string | null {
   if (!cachedAt) return null;
   const time = new Date(cachedAt);
   if (Number.isNaN(time.getTime())) return null;
-  const clock = time.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
-  const day = time.toLocaleDateString('vi-VN');
+  const clock = formatClock(time);
+  const day = formatDate(time);
   return `Đang xem dữ liệu đã lưu lúc ${clock} ngày ${day} vì không kết nối được bản web. Thao tác ghi cần có mạng.`;
 }

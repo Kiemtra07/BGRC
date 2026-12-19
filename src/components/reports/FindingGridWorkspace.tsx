@@ -7,6 +7,7 @@ import { workflowStatusLabels } from '../../content/ui-copy';
 import { useSyncedDrafts } from '../../hooks/useSyncedDrafts';
 import type { DraftSyncStatus } from '../../services/draft-sync';
 import { discardLegacyGridDrafts } from '../../services/grid-drafts';
+import { formatDate } from '../../../shared/date-format';
 
 interface Props {
   findings: Finding[];
@@ -192,7 +193,7 @@ export const FindingGridWorkspace: React.FC<Props> = ({ findings, currentUser, o
               <td className="max-w-[260px] px-3 py-2 align-top text-slate-700">{finding.errorTitle}</td>
               <td className="px-3 py-2 align-top">{finding.riskLevel ? <span className={`rounded-md px-2 py-1 text-xs font-bold ring-1 ${riskTone[finding.riskLevel]}`}>{riskLevelLabels[finding.riskLevel]}</span> : <span className="text-xs text-slate-400">Chưa chấm</span>}</td>
               <td className="px-3 py-2 align-top text-xs font-semibold text-slate-600">{workflowStatusLabels[finding.workflowStatus]}</td>
-              <td className="px-3 py-2 align-top text-xs text-slate-600">{new Date(`${finding.deadlineDate}T00:00:00`).toLocaleDateString('vi-VN')}</td>
+              <td className="px-3 py-2 align-top text-xs text-slate-600">{formatDate(finding.deadlineDate)}</td>
               <td className="px-3 py-2 align-top">
                 {editable
                   ? <><textarea rows={2} value={note} onChange={event => setDraft(finding.id, event.target.value)} placeholder="Nhập giải trình, tối thiểu 5 ký tự..." className="w-full rounded-lg border border-rule px-2 py-1.5 text-xs" aria-label={`Giải trình ${finding.cif} ${finding.errorCode}`} />{unsent && <span className="mt-0.5 block text-xs font-bold text-amber-700">Chưa gửi</span>}</>

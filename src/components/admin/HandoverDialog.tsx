@@ -3,6 +3,7 @@ import { ArrowRightLeft, Loader2, X } from 'lucide-react';
 import type { HandoverResult, UserOpenItems, UserProfile } from '../../../shared/contracts';
 import { userRoleLabels } from '../../content/ui-copy';
 import { api } from '../../services/api';
+import { formatDate } from '../../../shared/date-format';
 
 interface Props {
   user: UserProfile;
@@ -152,7 +153,7 @@ export const HandoverDialog: React.FC<Props> = ({ user, onClose, onHandedOver })
                         <td className="px-3 py-2"><div className="font-semibold text-slate-900">{item.customerName}</div><div className="font-mono text-slate-500">{item.cif} · {item.branchName}</div></td>
                         <td className="px-3 py-2 font-mono">{item.errorCode}</td>
                         <td className="px-3 py-2">{userRoleLabels[item.stage]}<div className="text-slate-500">{item.isCurrentStage ? 'Đang chờ ngay' : 'Còn ở phía sau'}</div></td>
-                        <td className="px-3 py-2">{new Date(`${item.deadlineDate}T00:00:00`).toLocaleDateString('vi-VN')}</td>
+                        <td className="px-3 py-2">{formatDate(item.deadlineDate)}</td>
                         {recipientId && <td className="px-3 py-2">{item.transferable ? <span className="font-semibold text-emerald-700">Được</span> : <span className="font-semibold text-red-700" title={item.blockedReason}>Bị chặn</span>}</td>}
                       </tr>
                     ))}

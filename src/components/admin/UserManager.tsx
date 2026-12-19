@@ -31,6 +31,7 @@ import { HandoverDialog } from './HandoverDialog';
 import { UserPasswordModal } from './UserPasswordModal';
 import { UserProfileEditModal } from './UserProfileEditModal';
 import { QrCode } from '../common/QrCode';
+import { fileNameDate } from '../../../shared/date-format';
 
 interface Props {
   users: UserProfile[];
@@ -359,7 +360,7 @@ export const UserManager: React.FC<Props> = ({ users, orgUnits, loading = false,
       if (result.created.length) {
         const csv = '\uFEFF' + credentials.map(line => line.map(value => `"${String(value).replace(/"/g, '""')}"`).join(',')).join('\r\n');
         const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-        const anchor = document.createElement('a'); anchor.href = url; anchor.download = `tai-khoan-vua-tao-${new Date().toISOString().slice(0, 10)}.csv`;
+        const anchor = document.createElement('a'); anchor.href = url; anchor.download = `tai-khoan-vua-tao-${fileNameDate()}.csv`;
         document.body.appendChild(anchor); anchor.click(); anchor.remove(); setTimeout(() => URL.revokeObjectURL(url), 30_000);
       }
       const failedByRow = new Map(result.failed.map(row => [row.rowNumber, `${row.code}: ${row.message}`]));

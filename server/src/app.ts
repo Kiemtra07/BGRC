@@ -1,3 +1,4 @@
+import './business-timezone';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import fastify, { FastifyInstance, FastifyRequest } from 'fastify';
@@ -127,6 +128,7 @@ import {
   APP_CAPABILITY_ROLES,
   hasAppCapability,
 } from '../../shared/contracts';
+import { fileNameDate, formatDate, formatDateTime, formatFilterBound } from '../../shared/date-format';
 import { workflowService } from './modules/workflow/workflow-service';
 import {
   approvalStageForStatus,
@@ -3095,6 +3097,7 @@ function reportValueLabel(key: ReportFieldKey, value: ReportFieldValue, finding:
   if (key === 'dimension.risk_level') return finding.riskLevel ? riskLevelLabels[finding.riskLevel] : 'Chưa chấm';
   if (key === 'dimension.inspection_team') return finding.inspectionTeamCode || 'Chưa gắn đoàn';
   if (key === 'flag.overdue') return value ? 'Quá hạn' : 'Chưa quá hạn';
+  if (key === 'date.audit' || key === 'date.deadline') return value ? formatDate(String(value)) : 'Chưa xác định';
   return String(value || 'Chưa xác định');
 }
 
@@ -5492,7 +5495,7 @@ app.get('/api/v1/admin/audit-events/export', async (
 ) => {
   requireAdmin(getCurrentUser(req));
   const rows = filterAuditLogEntries(getAuditLogEntries(), req.query.query).map(entry => [
-    entry.timestamp,
+    formatDateTime(entry.timestamp, { seconds: true }),
     entry.eventType,
     entry.actorName,
     entry.actorRole,
@@ -5506,7 +5509,7 @@ app.get('/api/v1/admin/audit-events/export', async (
     'Thời gian,Sự kiện,Người thao tác,Vai trò,Đối tượng,Chi tiết,CIF,Mã lỗi,Mã chi nhánh',
     ...rows,
   ].join('\n');
-  const date = new Date().toISOString().slice(0, 10);
+  const date = fileNameDate();
   return reply
     .type('text/csv; charset=utf-8')
     .header('Content-Disposition', `attachment; filename="nhat-ky-xu-ly-${date}.csv"`)
@@ -7632,7 +7635,7 @@ app.post('/api/v1/reports/exports', async (req: FastifyRequest<{ Body: any }>, r
   const configuredFields = configuration.fields;
   const configuredMetrics = configuration.metrics;
   const columns = request.columns.map(key => configuredFields.find(field => field.key === key)!);
-  const dateStamp = new Date().toISOString().slice(0, 10);
+  const dateStamp = fileNameDate();
   // ENUM/BOOLEAN keys hold raw codes; every export format shows the human label for them.
   const exportValue = (key: ReportFieldKey, finding: Finding): ReportFieldValue => {
     const field = configuredFields.find(item => item.key === key)!;
@@ -7659,9 +7662,11 @@ app.post('/api/v1/reports/exports', async (req: FastifyRequest<{ Body: any }>, r
     || configuredFields.find(item => item.key === request.query.groupBy)!.label;
   const ruleValue = (rule: ReportFilterRule): string => {
     if (rule.operator === 'op.is_true' || rule.operator === 'op.is_false') return '';
-    if (rule.operator === 'op.between') return `${String(rule.from ?? '')} đến ${String(rule.to ?? '')}`;
+    const isDateRule = configuredFields.find(item => item.key === rule.key)?.valueType === 'DATE';
+    if (rule.operator === 'op.between') return isDateRule ? `${formatFilterBound(rule.from as string | undefined)} đến ${formatFilterBound(rule.to as string | undefined)}` : `${String(rule.from ?? '')} đến ${String(rule.to ?? '')}`;
     if (rule.operator === 'op.in') return (rule.values || []).join(', ');
     // Nhãn của giá trị lọc: lấy từ đúng một hồ sơ có giá trị đó, không quét danh mục của mọi trường.
+    if (isDateRule) return rule.value === undefined ? '' : formatDate(String(rule.value));
     const sample = scoped.find(finding => String(reportFieldAccessors[rule.key](finding)) === String(rule.value));
     return sample ? reportValueLabel(rule.key, reportFieldAccessors[rule.key](sample), sample) : String(rule.value ?? '');
   };
@@ -7756,7 +7761,7 @@ app.post('/api/v1/reports/exports', async (req: FastifyRequest<{ Body: any }>, r
      * xuất dòng chi tiết cho việc đối chiếu hồ sơ.
      */
     const grid = request.section === 'detail'
-      ? { columns: report.detailColumns, rows: report.detailRows }
+      ? { columns: report.detailColumns, rows: report.detailRows.map(row => row.map((value, index) => report.detailColumns[index]?.kind === 'date' ? formatDate(value as string | null | undefined) : value)) }
       : report.pivot
         ? {
           columns: [
@@ -7873,7 +7878,7 @@ app.get('/api/v1/reports/findings.csv', async (req: FastifyRequest<{ Querystring
   const csv = `\uFEFF${header}\r\n${rows.map(row => row.map(csvCell).join(',')).join('\r\n')}`;
   return reply
     .header('content-type', 'text/csv; charset=utf-8')
-    .header('content-disposition', `attachment; filename="audit-bgs-findings-${new Date().toISOString().slice(0, 10)}.csv"`)
+    .header('content-disposition', `attachment; filename="audit-bgs-findings-${fileNameDate()}.csv"`)
     .send(csv);
 });
 

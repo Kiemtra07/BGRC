@@ -1,4 +1,5 @@
 import JSZip from 'jszip';
+import { formatDateTime } from '../../shared/date-format';
 import type { FullReportExport, ReportExportColumn, ReportExportTone, ReportExportValue } from './report-export';
 
 /**
@@ -149,7 +150,7 @@ function xlsxCell(ref: string, value: ReportExportValue, style: number): string 
   return `<c r="${ref}" s="${style}" t="inlineStr"><is><t xml:space="preserve">${xmlEscape(text)}</t></is></c>`;
 }
 
-const vietnamTime = (iso: string): string => new Date(iso).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour12: false });
+const vietnamTime = (iso: string): string => formatDateTime(iso, { seconds: true });
 
 /** Tên cột duy nhất và không rỗng: Excel coi trùng tên (không phân biệt hoa thường) là tệp hỏng. */
 const uniqueColumnNames = (columns: ReportExportColumn[]): string[] => {

@@ -32,7 +32,7 @@ export interface SlaExtensionRequest {
 }
 
 export const CreateSlaExtensionRequestSchema = z.object({
-  requestedDeadline: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Định dạng ngày YYYY-MM-DD'),
+  requestedDeadline: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Ngày phải nhập theo dạng DD/MM/YYYY'),
   reason: z.string().min(10, 'Lý do xin gia hạn bắt buộc tối thiểu 10 ký tự'),
   evidenceDriveUrl: z.string().url().optional(),
 });

@@ -16,6 +16,10 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # Máy chủ tự ghim giờ Việt Nam khi chạy thật (server/src/business-timezone.ts). Vitest chạy test trong luồng phụ,
+    # nơi đổi múi giờ lúc chạy không có tác dụng, còn runner GitHub mặc định UTC nên TZ phải đặt từ ngoài.
+    env:
+      TZ: Asia/Ho_Chi_Minh
     steps:
       - uses: actions/checkout@v4
 

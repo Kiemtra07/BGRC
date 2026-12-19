@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { FileSpreadsheet, FileText, Loader2, UploadCloud, X, ShieldAlert } from 'lucide-react';
+import { formatDateRange } from '../../../shared/date-format';
+import { DateInput } from '../common/DateInput';
 import {
   AuditCampaign, BUSINESS_LINES, BusinessLine, DynamicFieldDefinition, OrgUnit, RISK_LEVELS, ReportChannel,
   ReportFormBlockWidth, RiskLevel, WebFormFindingDTO, businessLineLabels, riskLevelLabels,
@@ -249,8 +251,9 @@ export const WebFormFindingModal: React.FC<Props> = ({
   const renderCustomControl = (field: DynamicFieldDefinition) => field.dataType === 'file'
     ? <span className="block rounded-lg border border-rule bg-white px-3 py-2 font-normal text-slate-500">Tải tệp tại hồ sơ sau khi tạo.</span>
     : field.dataType === 'select' ? <select required={field.isRequired} value={String(customPayload[field.fieldKey] ?? '')} onChange={event => setCustomPayload(previous => ({ ...previous, [field.fieldKey]: event.target.value }))} className="w-full rounded-lg border border-rule bg-white px-3 py-2 text-xs"><option value="">Chọn...</option>{field.dropdownOptions?.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select>
+      : field.dataType === 'date' ? <DateInput ariaLabel={field.label} required={field.isRequired} value={String(customPayload[field.fieldKey] ?? '')} onChange={value => setCustomPayload(previous => ({ ...previous, [field.fieldKey]: value }))} className="w-full rounded-lg border border-rule bg-white px-3 py-2 text-xs" />
       : field.dataType === 'textarea' ? <textarea required={field.isRequired} rows={3} value={String(customPayload[field.fieldKey] ?? '')} onChange={event => setCustomPayload(previous => ({ ...previous, [field.fieldKey]: event.target.value }))} className="w-full rounded-lg border border-rule bg-white px-3 py-2 text-xs" />
-        : <input required={field.isRequired} type={field.dataType === 'number' || field.dataType === 'currency' ? 'number' : field.dataType === 'date' ? 'date' : 'text'} value={String(customPayload[field.fieldKey] ?? '')} onChange={event => setCustomPayload(previous => ({ ...previous, [field.fieldKey]: field.dataType === 'number' || field.dataType === 'currency' ? Number(event.target.value) : event.target.value }))} className="w-full rounded-lg border border-rule bg-white px-3 py-2 text-xs" />;
+        : <input required={field.isRequired} type={field.dataType === 'number' || field.dataType === 'currency' ? 'number' : 'text'} value={String(customPayload[field.fieldKey] ?? '')} onChange={event => setCustomPayload(previous => ({ ...previous, [field.fieldKey]: field.dataType === 'number' || field.dataType === 'currency' ? Number(event.target.value) : event.target.value }))} className="w-full rounded-lg border border-rule bg-white px-3 py-2 text-xs" />;
 
   const renderCustomField = (field: DynamicFieldDefinition, width: ReportFormBlockWidth = 'HALF') => {
     const span = field.dataType === 'textarea' ? REPORT_FORM_WIDTH_CLASS.FULL : REPORT_FORM_WIDTH_CLASS[width];
@@ -268,7 +271,7 @@ export const WebFormFindingModal: React.FC<Props> = ({
   const hasCampaignBlock = formTemplate?.blocks.some(block => block.type === 'CAMPAIGN_CONTEXT') ?? false;
   const renderCampaignContext = () => <section className={`rounded-xl border border-brand-200 bg-brand-50 p-3 ${REPORT_FORM_WIDTH_CLASS.FULL}`}>
     <label className="text-xs font-black text-brand-600">Chuyên đề áp dụng<select value={effectiveCampaignId} onChange={event => setCampaignId(event.target.value)} required className="mt-1.5 min-h-10 w-full rounded-lg border border-brand-200 bg-white px-3 text-xs font-semibold text-slate-800"><option value="">Chọn chuyên đề</option>{eligibleCampaigns.map(campaign => <option key={campaign.id} value={campaign.id}>{campaign.code} · {campaign.name}</option>)}</select></label>
-    {selectedCampaign && <dl className="mt-3 grid gap-2 text-xs text-slate-700 sm:grid-cols-3"><div><dt className="font-bold text-slate-500">Quyết định</dt><dd className="mt-0.5 font-semibold">{selectedCampaign.decisionNo}</dd></div><div><dt className="font-bold text-slate-500">Thời gian</dt><dd className="mt-0.5 font-semibold">{selectedCampaign.startDate} – {selectedCampaign.endDate}</dd></div><div><dt className="font-bold text-slate-500">Phạm vi</dt><dd className="mt-0.5 font-semibold">{selectedCampaign.branchCodes.length} chi nhánh</dd></div></dl>}
+    {selectedCampaign && <dl className="mt-3 grid gap-2 text-xs text-slate-700 sm:grid-cols-3"><div><dt className="font-bold text-slate-500">Quyết định</dt><dd className="mt-0.5 font-semibold">{selectedCampaign.decisionNo}</dd></div><div><dt className="font-bold text-slate-500">Thời gian</dt><dd className="mt-0.5 font-semibold">{formatDateRange(selectedCampaign.startDate, selectedCampaign.endDate)}</dd></div><div><dt className="font-bold text-slate-500">Phạm vi</dt><dd className="mt-0.5 font-semibold">{selectedCampaign.branchCodes.length} chi nhánh</dd></div></dl>}
     {!eligibleCampaigns.length && <p className="mt-2 text-xs font-semibold text-red-700">Không có chuyên đề phù hợp loại báo cáo và chi nhánh đã chọn.</p>}
   </section>;
 

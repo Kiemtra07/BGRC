@@ -285,10 +285,18 @@ describe('UI and business terminology architecture', () => {
     expect(detailSource).not.toContain('aria-modal="true"');
     expect(detailSource).toContain('aria-label="Thanh trượt mã lỗi"');
     expect(detailSource.indexOf('aria-label="Thanh trượt mã lỗi"')).toBeLessThan(detailSource.indexOf('</header>'));
-    // Evidence left, finding content right — the split must survive on laptops too, so the pair
-    // is pinned at both lg and xl. The content rail was widened 20% (320px -> 384px floor).
-    expect(detailSource).toContain("lg:grid-cols-[minmax(0,1.75fr)_minmax(360px,1fr)]");
-    expect(detailSource).toContain("xl:grid-cols-[minmax(0,2.33fr)_minmax(384px,1fr)]");
+    // Nội dung cần giải trình ở bên trái, tài liệu đính kèm ở bên phải: đọc yêu cầu trước rồi mới
+    // xem bằng chứng. Hai cột được ghim cả ở lg lẫn xl để máy xách tay cũng giữ đúng thế này, và
+    // thứ tự trong mã cũng đổi theo để phím Tab và trình đọc màn hình đi cùng chiều với mắt.
+    expect(detailSource).toContain("lg:grid-cols-[minmax(360px,1fr)_minmax(0,1.75fr)]");
+    expect(detailSource).toContain("xl:grid-cols-[minmax(384px,1fr)_minmax(0,2.33fr)]");
+    expect(detailSource.indexOf('aria-labelledby="finding-detail-title"')).toBeGreaterThan(-1);
+    expect(detailSource.indexOf('aria-labelledby="finding-detail-title"')).toBeLessThan(detailSource.indexOf('aria-labelledby="evidence-title"'));
+    // Nút quyết định nằm ở thanh dưới cột phải, sau khung tài liệu; luồng chọn người duyệt chỉ hiện trong hộp thoại.
+    expect(detailSource.indexOf('aria-labelledby="evidence-title"')).toBeLessThan(detailSource.indexOf('aria-label="Quyết định ở bước này"'));
+    expect(detailSource).toContain('<dialog ref={submitDialogRef}');
+    expect(detailSource.match(/<SubmitRoutePicker/g)).toHaveLength(1);
+    expect(detailSource.indexOf('<dialog ref={submitDialogRef}')).toBeLessThan(detailSource.indexOf('<SubmitRoutePicker'));
     expect(detailSource).toContain('onReview={reviewSubItems}');
     expect(detailSource).not.toContain('Cần ít nhất một tài liệu hợp lệ để đóng toàn bộ mã lỗi');
     expect(detailSource).toContain('Tiếp nhận công việc');

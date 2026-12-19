@@ -5,6 +5,7 @@ import {
   businessLineLabels, riskLevelLabels,
 } from '../../../shared/contracts';
 import { SearchableSelect, SelectOption } from '../common/SearchableSelect';
+import { DateInput } from '../common/DateInput';
 
 /**
  * Điều kiện được gửi thẳng xuống máy chủ, không phải bộ lọc chạy trên trình duyệt.
@@ -250,10 +251,10 @@ export const QueueSearchPanel: React.FC<QueueSearchPanelProps> = ({
               <SearchableSelect value={criteria.slaStatus} options={SLA_OPTIONS} emptyLabel="Mọi mức hạn" ariaLabel="Hạn xử lý" onChange={value => set('slaStatus', value)} />
             </Field>
             <Field label="Ngày kiểm tra từ">
-              <input type="date" value={criteria.dateFrom} max={criteria.dateTo || undefined} onChange={event => set('dateFrom', event.target.value)} className={dateClass} />
+              <DateInput ariaLabel="Ngày kiểm tra từ" value={criteria.dateFrom} max={criteria.dateTo || undefined} onChange={value => set('dateFrom', value)} className={dateClass} />
             </Field>
             <Field label="Đến ngày">
-              <input type="date" value={criteria.dateTo} min={criteria.dateFrom || undefined} onChange={event => set('dateTo', event.target.value)} className={dateClass} />
+              <DateInput ariaLabel="Ngày kiểm tra đến" value={criteria.dateTo} min={criteria.dateFrom || undefined} onChange={value => set('dateTo', value)} className={dateClass} />
             </Field>
           </div>
 

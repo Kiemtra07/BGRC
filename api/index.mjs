@@ -8,6 +8,16 @@ var __export = (target, all) => {
     __defProp(target, name, { get: all[name], enumerable: true });
 };
 
+// server/src/business-timezone.ts
+var BUSINESS_TIME_ZONE;
+var init_business_timezone = __esm({
+  "server/src/business-timezone.ts"() {
+    "use strict";
+    BUSINESS_TIME_ZONE = "Asia/Ho_Chi_Minh";
+    process.env.TZ = BUSINESS_TIME_ZONE;
+  }
+});
+
 // shared/contracts/common.ts
 import { z } from "zod";
 var RISK_LEVELS, BUSINESS_LINES, riskLevelLabels, businessLineLabels, PaginationQuerySchema;
@@ -494,7 +504,7 @@ var init_channels = __esm({
       workflowType: z5.enum(["ONE_TIER", "TWO_TIER", "THREE_TIER"]),
       stages: z5.array(DynamicWorkflowStageSchema).min(2).max(4)
     });
-    SlaHolidayDateSchema = z5.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Ng\xE0y ngh\u1EC9 ph\u1EA3i theo \u0111\u1ECBnh d\u1EA1ng YYYY-MM-DD").refine((value) => {
+    SlaHolidayDateSchema = z5.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Ng\xE0y ngh\u1EC9 ph\u1EA3i nh\u1EADp theo d\u1EA1ng DD/MM/YYYY").refine((value) => {
       const [year, month, day] = value.split("-").map(Number);
       const date = new Date(Date.UTC(year, month - 1, day));
       return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
@@ -685,7 +695,7 @@ var init_sla = __esm({
   "shared/contracts/sla.ts"() {
     "use strict";
     CreateSlaExtensionRequestSchema = z9.object({
-      requestedDeadline: z9.string().regex(/^\d{4}-\d{2}-\d{2}$/, "\u0110\u1ECBnh d\u1EA1ng ng\xE0y YYYY-MM-DD"),
+      requestedDeadline: z9.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Ng\xE0y ph\u1EA3i nh\u1EADp theo d\u1EA1ng DD/MM/YYYY"),
       reason: z9.string().min(10, "L\xFD do xin gia h\u1EA1n b\u1EAFt bu\u1ED9c t\u1ED1i thi\u1EC3u 10 k\xFD t\u1EF1"),
       evidenceDriveUrl: z9.string().url().optional()
     });
@@ -703,7 +713,7 @@ var init_ingestion = __esm({
   "shared/contracts/ingestion.ts"() {
     "use strict";
     init_common();
-    CalendarDateSchema = z10.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Ng\xE0y ph\u1EA3i theo \u0111\u1ECBnh d\u1EA1ng YYYY-MM-DD").refine((value) => {
+    CalendarDateSchema = z10.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Ng\xE0y ph\u1EA3i nh\u1EADp theo d\u1EA1ng DD/MM/YYYY").refine((value) => {
       const [year, month, day] = value.split("-").map(Number);
       const date = new Date(Date.UTC(year, month - 1, day));
       return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
@@ -1085,7 +1095,7 @@ var init_dashboards = __esm({
         context.addIssue({ code: z12.ZodIssueCode.custom, path: ["value"], message: "Key ki\u1EC3u NUMBER ch\u1EC9 nh\u1EADn gi\xE1 tr\u1ECB s\u1ED1" });
       }
       if (field.valueType === "DATE" && supplied.some((value) => typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value))) {
-        context.addIssue({ code: z12.ZodIssueCode.custom, path: ["value"], message: "Key ki\u1EC3u DATE ch\u1EC9 nh\u1EADn YYYY-MM-DD" });
+        context.addIssue({ code: z12.ZodIssueCode.custom, path: ["value"], message: "\u0110i\u1EC1u ki\u1EC7n theo ng\xE0y ch\u1EC9 nh\u1EADn ng\xE0y h\u1EE3p l\u1EC7, nh\u1EADp theo d\u1EA1ng DD/MM/YYYY" });
       }
       if (rule.operator === "op.between" && rule.from !== void 0 && rule.to !== void 0 && rule.from > rule.to) {
         context.addIssue({ code: z12.ZodIssueCode.custom, path: ["to"], message: "Gi\xE1 tr\u1ECB \u0111\u1EBFn ph\u1EA3i l\u1EDBn h\u01A1n ho\u1EB7c b\u1EB1ng gi\xE1 tr\u1ECB t\u1EEB" });
@@ -1404,6 +1414,97 @@ var init_contracts = __esm({
     init_audit();
     init_campaigns();
     init_permissions();
+  }
+});
+
+// shared/date-format.ts
+function partsOf(value) {
+  if (value === null || value === void 0) return null;
+  if (value instanceof Date) {
+    const parts2 = partsOfInstant(value.getTime());
+    return parts2 && { ...parts2, timeKnown: true };
+  }
+  if (typeof value === "number") {
+    const parts2 = partsOfInstant(value);
+    return parts2 && { ...parts2, timeKnown: true };
+  }
+  const text = value.trim();
+  if (!text) return null;
+  const dateOnly = DATE_ONLY.exec(text);
+  if (dateOnly) {
+    const [year, month, day] = [Number(dateOnly[1]), Number(dateOnly[2]), Number(dateOnly[3])];
+    return isCalendarDate(year, month, day) ? { year, month, day, hour: 0, minute: 0, second: 0, timeKnown: false } : null;
+  }
+  const display = DISPLAY_DATE.exec(text);
+  if (display) {
+    const [day, month, year] = [Number(display[1]), Number(display[2]), Number(display[3])];
+    return isCalendarDate(year, month, day) ? { year, month, day, hour: 0, minute: 0, second: 0, timeKnown: false } : null;
+  }
+  const local = LOCAL_DATE_TIME.exec(text);
+  if (local) {
+    const parts2 = {
+      year: Number(local[1]),
+      month: Number(local[2]),
+      day: Number(local[3]),
+      hour: Number(local[4]),
+      minute: Number(local[5]),
+      second: Number(local[6] ?? 0)
+    };
+    return isCalendarDate(parts2.year, parts2.month, parts2.day) ? { ...parts2, timeKnown: true } : null;
+  }
+  const parsed = Date.parse(text);
+  if (Number.isNaN(parsed)) return null;
+  const parts = partsOfInstant(parsed);
+  return parts && { ...parts, timeKnown: true };
+}
+function formatDate(value, fallback = "") {
+  const parts = partsOf(value);
+  if (parts) return dateText(parts);
+  if (typeof value === "string" && value.trim()) return value.trim();
+  return fallback;
+}
+function formatDateTime(value, options = {}) {
+  const parts = partsOf(value);
+  if (!parts) return typeof value === "string" && value.trim() ? value.trim() : options.fallback ?? "";
+  if (!parts.timeKnown) return dateText(parts);
+  const clock = `${pad(parts.hour)}:${pad(parts.minute)}${options.seconds ? `:${pad(parts.second)}` : ""}`;
+  return `${dateText(parts)} ${clock}`;
+}
+function formatFilterBound(value) {
+  if (value === null || value === void 0 || value === "" || value === "1900-01-01" || value === "2999-12-31") return "...";
+  return formatDate(value);
+}
+function fileNameDate(now = /* @__PURE__ */ new Date()) {
+  const parts = partsOfInstant(now.getTime());
+  return parts ? `${pad(parts.day)}-${pad(parts.month)}-${parts.year}` : "";
+}
+var VIETNAM_OFFSET_MS, DATE_ONLY, LOCAL_DATE_TIME, DISPLAY_DATE, pad, isCalendarDate, partsOfInstant, dateText;
+var init_date_format = __esm({
+  "shared/date-format.ts"() {
+    "use strict";
+    VIETNAM_OFFSET_MS = 7 * 60 * 60 * 1e3;
+    DATE_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/;
+    LOCAL_DATE_TIME = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?$/;
+    DISPLAY_DATE = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/;
+    pad = (value) => String(value).padStart(2, "0");
+    isCalendarDate = (year, month, day) => {
+      if (year < 1900 || year > 2999 || month < 1 || month > 12 || day < 1) return false;
+      return day <= new Date(Date.UTC(year, month, 0)).getUTCDate();
+    };
+    partsOfInstant = (milliseconds) => {
+      if (!Number.isFinite(milliseconds)) return null;
+      const shifted = new Date(milliseconds + VIETNAM_OFFSET_MS);
+      if (Number.isNaN(shifted.getTime())) return null;
+      return {
+        year: shifted.getUTCFullYear(),
+        month: shifted.getUTCMonth() + 1,
+        day: shifted.getUTCDate(),
+        hour: shifted.getUTCHours(),
+        minute: shifted.getUTCMinutes(),
+        second: shifted.getUTCSeconds()
+      };
+    };
+    dateText = (parts) => `${pad(parts.day)}/${pad(parts.month)}/${parts.year}`;
   }
 });
 
@@ -4807,6 +4908,7 @@ var DAY_MS, SlaEvaluationWorker, slaWorker;
 var init_sla_worker = __esm({
   "server/src/worker/sla-worker.ts"() {
     "use strict";
+    init_business_timezone();
     init_local_state();
     DAY_MS = 24 * 60 * 60 * 1e3;
     SlaEvaluationWorker = class {
@@ -5150,6 +5252,7 @@ var BRAND, BRAND_SOFT, ZEBRA, GRID, MUTED, TONES, HEADER_ROW, FIRST_DATA_ROW, xm
 var init_report_xlsx = __esm({
   "server/src/report-xlsx.ts"() {
     "use strict";
+    init_date_format();
     BRAND = "FF006B68";
     BRAND_SOFT = "FFE8F4F3";
     ZEBRA = "FFF7FAFA";
@@ -5222,7 +5325,7 @@ var init_report_xlsx = __esm({
       }
     };
     cellRef = (row, column) => `${columnName(column)}${row}`;
-    vietnamTime = (iso) => new Date(iso).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", hour12: false });
+    vietnamTime = (iso) => formatDateTime(iso, { seconds: true });
     uniqueColumnNames = (columns) => {
       const used = /* @__PURE__ */ new Set();
       return columns.map((column, index) => {
@@ -5246,7 +5349,7 @@ function renderReportHtml(report) {
     <div class="table-wrap">
       <table>
         <thead><tr>${columns.map((column) => `<th>${xmlEscape2(column.label)}</th>`).join("")}</tr></thead>
-        <tbody>${rows.length > 0 ? rows.map((row) => `<tr>${row.map((value, index) => `<td class="${columns[index]?.kind === "number" ? "number" : ""}">${xmlEscape2(htmlValue(value))}</td>`).join("")}</tr>`).join("") : `<tr><td colspan="${columns.length}">Kh\xF4ng c\xF3 d\u1EEF li\u1EC7u ph\xF9 h\u1EE3p.</td></tr>`}</tbody>
+        <tbody>${rows.length > 0 ? rows.map((row) => `<tr>${row.map((value, index) => `<td class="${columns[index]?.kind === "number" ? "number" : ""}">${xmlEscape2(htmlValue(value, columns[index]?.kind))}</td>`).join("")}</tr>`).join("") : `<tr><td colspan="${columns.length}">Kh\xF4ng c\xF3 d\u1EEF li\u1EC7u ph\xF9 h\u1EE3p.</td></tr>`}</tbody>
       </table>
     </div>`;
   return `<!doctype html>
@@ -5290,9 +5393,11 @@ var xmlEscape2, htmlValue;
 var init_report_export = __esm({
   "server/src/report-export.ts"() {
     "use strict";
+    init_date_format();
     init_report_xlsx();
     xmlEscape2 = (value) => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&apos;");
-    htmlValue = (value) => {
+    htmlValue = (value, kind) => {
+      if (kind === "date" && typeof value === "string") return formatDate(value);
       if (typeof value === "number") return value.toLocaleString("vi-VN");
       if (typeof value === "boolean") return value ? "C\xF3" : "Kh\xF4ng";
       return String(value ?? "");
@@ -7896,6 +8001,7 @@ function reportValueLabel(key, value, finding) {
   if (key === "dimension.risk_level") return finding.riskLevel ? riskLevelLabels[finding.riskLevel] : "Ch\u01B0a ch\u1EA5m";
   if (key === "dimension.inspection_team") return finding.inspectionTeamCode || "Ch\u01B0a g\u1EAFn \u0111o\xE0n";
   if (key === "flag.overdue") return value ? "Qu\xE1 h\u1EA1n" : "Ch\u01B0a qu\xE1 h\u1EA1n";
+  if (key === "date.audit" || key === "date.deadline") return value ? formatDate(String(value)) : "Ch\u01B0a x\xE1c \u0111\u1ECBnh";
   return String(value || "Ch\u01B0a x\xE1c \u0111\u1ECBnh");
 }
 function executeReportRun(items, query) {
@@ -9207,7 +9313,9 @@ var app, allowedOrigins, API_CONTENT_SECURITY_POLICY, requestStartedAt, requestM
 var init_app = __esm({
   async "server/src/app.ts"() {
     "use strict";
+    init_business_timezone();
     init_contracts();
+    init_date_format();
     init_workflow_service();
     init_approval_assignment();
     init_approval_assignment_history();
@@ -11457,7 +11565,7 @@ var init_app = __esm({
     app.get("/api/v1/admin/audit-events/export", async (req, reply) => {
       requireAdmin(getCurrentUser(req));
       const rows = filterAuditLogEntries(getAuditLogEntries(), req.query.query).map((entry) => [
-        entry.timestamp,
+        formatDateTime(entry.timestamp, { seconds: true }),
         entry.eventType,
         entry.actorName,
         entry.actorRole,
@@ -11471,7 +11579,7 @@ var init_app = __esm({
         "Th\u1EDDi gian,S\u1EF1 ki\u1EC7n,Ng\u01B0\u1EDDi thao t\xE1c,Vai tr\xF2,\u0110\u1ED1i t\u01B0\u1EE3ng,Chi ti\u1EBFt,CIF,M\xE3 l\u1ED7i,M\xE3 chi nh\xE1nh",
         ...rows
       ].join("\n");
-      const date = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+      const date = fileNameDate();
       return reply.type("text/csv; charset=utf-8").header("Content-Disposition", `attachment; filename="nhat-ky-xu-ly-${date}.csv"`).send(`\uFEFF${csv}`);
     });
     app.delete("/api/v1/admin/audit-events", async (req) => {
@@ -12771,7 +12879,7 @@ var init_app = __esm({
       const configuredFields = configuration.fields;
       const configuredMetrics = configuration.metrics;
       const columns = request.columns.map((key) => configuredFields.find((field) => field.key === key));
-      const dateStamp = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+      const dateStamp = fileNameDate();
       const exportValue = (key, finding) => {
         const field = configuredFields.find((item) => item.key === key);
         const value = reportFieldAccessors[key](finding);
@@ -12791,8 +12899,10 @@ var init_app = __esm({
       const groupFieldLabel = presentation?.rowLabel || configuredFields.find((item) => item.key === request.query.groupBy).label;
       const ruleValue = (rule) => {
         if (rule.operator === "op.is_true" || rule.operator === "op.is_false") return "";
-        if (rule.operator === "op.between") return `${String(rule.from ?? "")} \u0111\u1EBFn ${String(rule.to ?? "")}`;
+        const isDateRule = configuredFields.find((item) => item.key === rule.key)?.valueType === "DATE";
+        if (rule.operator === "op.between") return isDateRule ? `${formatFilterBound(rule.from)} \u0111\u1EBFn ${formatFilterBound(rule.to)}` : `${String(rule.from ?? "")} \u0111\u1EBFn ${String(rule.to ?? "")}`;
         if (rule.operator === "op.in") return (rule.values || []).join(", ");
+        if (isDateRule) return rule.value === void 0 ? "" : formatDate(String(rule.value));
         const sample = scoped.find((finding) => String(reportFieldAccessors[rule.key](finding)) === String(rule.value));
         return sample ? reportValueLabel(rule.key, reportFieldAccessors[rule.key](sample), sample) : String(rule.value ?? "");
       };
@@ -12871,7 +12981,7 @@ var init_app = __esm({
       };
       const sendFile = (extension, contentType) => reply.header("content-type", contentType).header("content-disposition", buildAttachmentContentDisposition(reportFileName(title, dateStamp, extension)));
       if (request.format === "csv") {
-        const grid = request.section === "detail" ? { columns: report.detailColumns, rows: report.detailRows } : report.pivot ? {
+        const grid = request.section === "detail" ? { columns: report.detailColumns, rows: report.detailRows.map((row) => row.map((value, index) => report.detailColumns[index]?.kind === "date" ? formatDate(value) : value)) } : report.pivot ? {
           columns: [
             { label: report.pivot.rowLabel },
             ...report.pivot.columns.map((label) => ({ label })),
@@ -12958,7 +13068,7 @@ var init_app = __esm({
       const rows = scoped.map((item) => legacyColumns.map((column) => column.value(item)));
       const csv = `\uFEFF${header}\r
 ${rows.map((row) => row.map(csvCell).join(",")).join("\r\n")}`;
-      return reply.header("content-type", "text/csv; charset=utf-8").header("content-disposition", `attachment; filename="audit-bgs-findings-${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}.csv"`).send(csv);
+      return reply.header("content-type", "text/csv; charset=utf-8").header("content-disposition", `attachment; filename="audit-bgs-findings-${fileNameDate()}.csv"`).send(csv);
     });
     PORT = Number(process.env.PORT) || 3001;
     if (process.argv[1] && process.argv[1].includes("app.ts")) {

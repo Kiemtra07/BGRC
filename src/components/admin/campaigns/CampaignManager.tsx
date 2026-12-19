@@ -1,5 +1,7 @@
 import React, { ChangeEvent, FormEvent, useRef, useState } from 'react';
 import { useConfirm } from '../../common/ConfirmDialog';
+import { DateInput } from '../../common/DateInput';
+import { formatDateRange } from '../../../../shared/date-format';
 import { CalendarRange, Check, FileUp, Filter, FolderCog, LayoutGrid, List, Pencil, Plus, Search, Trash2, UsersRound } from 'lucide-react';
 import { AuditCampaign, CampaignImportDraft, CreateAuditCampaignDTO, OrgUnit, ReportChannel, UpdateAuditCampaignDTO, UserProfile } from '../../../../shared/contracts';
 
@@ -133,7 +135,7 @@ export const CampaignManager: React.FC<Props> = ({ canProvisionDrive, campaigns,
       <Field label="Tên chuyên đề"><input value={form.name} onChange={event => setForm({ ...form, name: event.target.value })} required className={inputClassName} /></Field>
       <Field label="Quyết định chuyên đề"><input value={form.decisionNo} onChange={event => setForm({ ...form, decisionNo: event.target.value })} required className={inputClassName} /></Field>
       <Field label="Trưởng đoàn"><select value={form.leadUserId} onChange={event => setForm({ ...form, leadUserId: event.target.value })} required className={inputClassName}><option value="">Chọn trưởng đoàn</option>{leaders.map(user => <option key={user.id} value={user.id}>{user.fullName}</option>)}</select></Field>
-      <Field label="Thời gian kiểm tra"><div className="grid grid-cols-2 gap-2"><input type="date" value={form.startDate} onChange={event => setForm({ ...form, startDate: event.target.value })} required className={inputClassName} /><input type="date" value={form.endDate} onChange={event => setForm({ ...form, endDate: event.target.value })} required className={inputClassName} /></div></Field>
+      <Field label="Thời gian kiểm tra"><div className="grid grid-cols-2 gap-2"><DateInput ariaLabel="Ngày bắt đầu" value={form.startDate} max={form.endDate || undefined} onChange={value => setForm(current => ({ ...current, startDate: value }))} required className={inputClassName} /><DateInput ariaLabel="Ngày kết thúc" value={form.endDate} min={form.startDate || undefined} onChange={value => setForm(current => ({ ...current, endDate: value }))} required className={inputClassName} /></div></Field>
       <Field label="Mô tả (nếu có)"><input value={form.description} onChange={event => setForm({ ...form, description: event.target.value })} className={inputClassName} /></Field>
       <ChoiceGroup label="Thành viên" values={memberOptions.map(user => [user.id, user.fullName])} selected={form.memberIds} onToggle={value => toggle('memberIds', value)} />
       <ChoiceGroup label="Chi nhánh kiểm tra" values={branches.map(branch => [branch.code, `${branch.code} · ${branch.name}`])} selected={form.branchCodes} onToggle={value => toggle('branchCodes', value)} />
@@ -187,7 +189,7 @@ export const CampaignManager: React.FC<Props> = ({ canProvisionDrive, campaigns,
               <td className="px-4 py-3 font-mono text-xs font-bold text-brand-600">{campaign.code}</td>
               <td className="px-4 py-3 font-bold text-slate-900">{campaign.name}</td>
               <td className="px-4 py-3 text-xs text-slate-600">{campaign.decisionNo}</td>
-              <td className="px-4 py-3 text-xs text-slate-600">{campaign.startDate} – {campaign.endDate}</td>
+              <td className="px-4 py-3 text-xs text-slate-600">{formatDateRange(campaign.startDate, campaign.endDate)}</td>
               <td data-numeric className="px-4 py-3 text-xs text-slate-600">{campaign.members.length} thành viên</td>
               <td className="px-4 py-3"><span className={`inline-flex items-center rounded-md border px-1.5 py-[2px] text-xs font-bold ${campaignStatusTone[campaign.status] || 'border-idle-border bg-idle-surface text-idle'}`}>{campaignStatusLabel[campaign.status] || campaign.status}</span></td>
               <td className="px-4 py-3">
@@ -206,7 +208,7 @@ export const CampaignManager: React.FC<Props> = ({ canProvisionDrive, campaigns,
     {layout === 'CARD' && <div className="grid gap-3 lg:grid-cols-2">
       {visibleCampaigns.map(campaign => <article key={campaign.id} className="rounded-2xl border border-rule bg-white p-4 shadow-panel">
         <div className="flex items-start justify-between gap-3"><div><span className="font-mono text-xs font-black text-brand-600">{campaign.code}</span><h3 className="mt-1 text-sm font-black text-slate-900">{campaign.name}</h3><p className="mt-1 text-xs text-slate-500">{campaign.decisionNo}</p></div><span className="rounded-full bg-brand-50 px-2 py-1 text-xs font-black text-brand-600">{campaignStatusLabel[campaign.status] || campaign.status}</span></div>
-        <div className="mt-3 grid grid-cols-2 gap-2 text-xs text-slate-600"><span className="flex items-center gap-1"><CalendarRange className="h-3.5 w-3.5" />{campaign.startDate} – {campaign.endDate}</span><span className="flex items-center gap-1"><UsersRound className="h-3.5 w-3.5" />{campaign.members.length} thành viên</span></div>
+        <div className="mt-3 grid grid-cols-2 gap-2 text-xs text-slate-600"><span className="flex items-center gap-1"><CalendarRange className="h-3.5 w-3.5" />{formatDateRange(campaign.startDate, campaign.endDate)}</span><span className="flex items-center gap-1"><UsersRound className="h-3.5 w-3.5" />{campaign.members.length} thành viên</span></div>
         {campaign.description && <p className="mt-3 text-xs text-slate-600">{campaign.description}</p>}
         {campaign.driveLastError && <p className="mt-3 rounded-lg bg-red-50 px-2.5 py-2 text-xs font-semibold text-red-700">{campaign.driveLastError}</p>}
         {campaign.driveRootUrl && <a href={campaign.driveRootUrl} target="_blank" rel="noreferrer" className="mt-3 block text-xs font-bold text-brand-600 underline">Mở thư mục chuyên đề</a>}

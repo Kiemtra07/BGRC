@@ -1,7 +1,7 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft, ArrowRight, BriefcaseBusiness, CheckCircle2, ChevronDown, Eye, FileImage, FileSpreadsheet,
-  FileText, ListChecks, Loader2, PanelRightClose, PanelRightOpen, Paperclip, Plus,
+  FileText, ListChecks, Loader2, PanelLeftClose, PanelLeftOpen, Paperclip, Plus,
   RefreshCw, ShieldCheck, Star, Trash2, UploadCloud, XCircle,
 } from 'lucide-react';
 import { RiskLevel, businessLineLabels, canManageEvidenceAtBranch, EvidenceObject, Finding, ApproverSelectionsDTO, MyWorkQueue, NextApprovalRecipients, riskLevelLabels, UserProfile, WorkspaceTargetCommandDTO, WorkspaceTargetType } from '../../../shared/contracts';
@@ -12,6 +12,7 @@ import { slaStatusLabels, userRoleLabels, workflowActionLabels, workflowEventLab
 import { EvidenceViewer } from '../evidence/EvidenceViewer';
 import { ApprovalRouteStepper } from './ApprovalRouteStepper';
 import { SubmitRoutePicker } from './SubmitRoutePicker';
+import { formatDate, formatDateTime } from '../../../shared/date-format';
 
 interface Props {
   findings: Finding[];
@@ -79,6 +80,15 @@ export const FindingDetailPage: React.FC<Props> = ({
   const [reviewNote, setReviewNote] = useState('');
   const [recipients, setRecipients] = useState<NextApprovalRecipients | null>(null);
   const [submitSelections, setSubmitSelections] = useState<ApproverSelectionsDTO | undefined>(undefined);
+  // Luồng chọn người duyệt mở thành hộp thoại để không chiếm chỗ của tệp đang xem.
+  const [submitDialogOpen, setSubmitDialogOpen] = useState(false);
+  const submitDialogRef = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const dialog = submitDialogRef.current;
+    if (!dialog) return;
+    if (submitDialogOpen && !dialog.open) dialog.showModal();
+    if (!submitDialogOpen && dialog.open) dialog.close();
+  }, [submitDialogOpen]);
 
   const finding = useMemo(() => items.find(item => item.id === selectedId) || items[0], [items, selectedId]);
   const isBranchInput = currentUser.roles.includes('BRANCH_INPUT');
@@ -335,6 +345,44 @@ export const FindingDetailPage: React.FC<Props> = ({
     }));
   };
 
+  // Nút quyết định của bước hiện tại. Khi hồ sơ cần bằng chứng, chúng nằm ở thanh phía dưới cột phải, sát tệp
+  // đang xem: người duyệt đọc nội dung ở bên trái, kiểm tra tệp ở bên phải rồi bấm tại chỗ. Ô nhập lý do và
+  // giải trình vẫn ở cột trái, cạnh nội dung mà chúng trả lời. Hồ sơ không cần bằng chứng thì không có cột phải,
+  // nút ở lại cuối từng khối bên trái như trước.
+  const buttonsWrap = (bar: boolean) => bar ? 'flex flex-row-reverse flex-wrap justify-start gap-2' : 'grid gap-2 sm:grid-cols-2';
+  const describedBy = (bar: boolean) => bar ? 'decision-hint' : undefined;
+  const submitButton = (bar: boolean) => <button aria-describedby={describedBy(bar)} disabled={busy || !hasAvailableEvidence || resolutionNotes.trim().length < 5} onClick={() => setSubmitDialogOpen(true)} className={`flex min-h-11 items-center justify-center gap-2 rounded-xl bg-brand-500 px-4 py-3 text-xs font-bold text-white disabled:opacity-50 ${bar ? '' : 'w-full'}`}>{workflowActionLabels.submitBranch} <ArrowRight className="h-4 w-4" /></button>;
+  const controllerButtons = (bar: boolean) => (
+    <div className={buttonsWrap(bar)}>
+      <button aria-describedby={describedBy(bar)} disabled={busy || !hasAvailableEvidence || !allSubItemsAccepted} onClick={() => commit(() => api.branchControlApprove(finding.id, { expectedVersion: finding.version, notes: recipients?.stage === 'BRANCH_LEADER' ? 'Kiểm soát chi nhánh chuyển hồ sơ lên lãnh đạo chi nhánh.' : 'Kiểm soát chi nhánh chuyển hồ sơ phê duyệt HT.' }))} className="flex min-h-11 items-center justify-center gap-2 rounded-xl bg-brand-500 px-4 py-3 text-xs font-bold text-white disabled:opacity-50"><CheckCircle2 className="h-4 w-4" />{recipients?.stage === 'BRANCH_LEADER' ? workflowActionLabels.branchApproveToLeader : workflowActionLabels.branchApprove}</button>
+      <button aria-describedby={describedBy(bar)} disabled={busy || rejectReason.trim().length < 5} onClick={() => commit(() => api.branchControlReject(finding.id, { expectedVersion: finding.version, reason: rejectReason }))} className="flex min-h-11 items-center justify-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-bold text-red-700 disabled:opacity-50"><XCircle className="h-4 w-4" />{workflowActionLabels.returnToBranch}</button>
+    </div>
+  );
+  const leaderButtons = (bar: boolean) => (
+    <div className={buttonsWrap(bar)}>
+      <button aria-describedby={describedBy(bar)} disabled={busy || !hasAvailableEvidence || !allSubItemsAccepted} onClick={() => commit(() => api.branchLeaderApprove(finding.id, { expectedVersion: finding.version, notes: 'Lãnh đạo chi nhánh chuyển hồ sơ phê duyệt nội bộ.' }))} className="flex min-h-11 items-center justify-center gap-2 rounded-xl bg-brand-500 px-4 py-3 text-xs font-bold text-white disabled:opacity-50"><CheckCircle2 className="h-4 w-4" />Chuyển phê duyệt HT</button>
+      <button aria-describedby={describedBy(bar)} disabled={busy || rejectReason.trim().length < 5} onClick={() => commit(() => api.branchLeaderReject(finding.id, { expectedVersion: finding.version, reason: rejectReason }))} className="flex min-h-11 items-center justify-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-bold text-red-700 disabled:opacity-50"><XCircle className="h-4 w-4" />{workflowActionLabels.returnToBranch}</button>
+    </div>
+  );
+  const internalButtons = (bar: boolean) => (
+    <div className={buttonsWrap(bar)}>
+      <button aria-describedby={describedBy(bar)} disabled={busy || !hasAvailableEvidence || !allSubItemsAccepted || decisionNumber.trim().length < 2} onClick={() => commit(() => api.internalWaive(finding.id, { expectedVersion: finding.version, decisionNumber }))} className="min-h-11 rounded-xl bg-brand-500 px-4 py-3 text-xs font-bold text-white disabled:opacity-50">{workflowActionLabels.internalApprove}</button>
+      <button aria-describedby={describedBy(bar)} disabled={busy || rejectReason.trim().length < 5} onClick={() => commit(() => api.internalReject(finding.id, { expectedVersion: finding.version, reason: rejectReason }))} className="min-h-11 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-bold text-red-700 disabled:opacity-50">{workflowActionLabels.returnToBranch}</button>
+    </div>
+  );
+  const hasDecisionButtons = canSubmit || isBranchController || isBranchLeader || isInternalReviewer;
+  const hasReviewerButtons = isBranchController || isBranchLeader || isInternalReviewer;
+  /** Điều còn thiếu để bấm được nút chính, nói bằng chữ ngay cạnh nút để người dùng không phải đoán vì sao nút xám. */
+  const decisionMissing: string[] = [];
+  if (hasDecisionButtons && !hasAvailableEvidence) decisionMissing.push('chưa có tài liệu hợp lệ');
+  if (canSubmit && resolutionNotes.trim().length < 5) decisionMissing.push('chưa có nội dung giải trình');
+  if (hasReviewerButtons && !allSubItemsAccepted) decisionMissing.push('còn ý sai sót chưa chấp nhận');
+  if (isInternalReviewer && decisionNumber.trim().length < 2) decisionMissing.push('chưa nhập số quyết định');
+  const decisionHint = [
+    decisionMissing.length > 0 ? `${canSubmit ? 'Chưa gửi duyệt được' : 'Chưa phê duyệt được'}: ${decisionMissing.join(', ')}.` : (canSubmit ? 'Đủ điều kiện gửi duyệt.' : 'Đủ điều kiện phê duyệt.'),
+    hasReviewerButtons && rejectReason.trim().length < 5 ? 'Muốn chuyển trả, nhập lý do (từ 5 ký tự) ở khung bên trái.' : '',
+  ].filter(Boolean).join(' ');
+
   return (
     <article className="min-h-[calc(100dvh-116px)] bg-canvas lg:min-h-[calc(100dvh-64px)]" data-testid="customer-case-page" aria-label={`Hồ sơ khách hàng ${finding.customerName}`}>
       <header className="bg-brand-500 px-3 py-4 text-white sm:px-6 lg:py-5">
@@ -389,7 +437,7 @@ export const FindingDetailPage: React.FC<Props> = ({
                   </div>
                   </>}
                   <button type="button" onClick={() => setInfoVisible(value => !value)} aria-expanded={infoVisible} aria-label="Ẩn hoặc hiện thông tin hồ sơ" className="inline-flex min-h-11 items-center justify-center rounded-xl border border-white/20 bg-white/10 px-3 text-white hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70">
-                    {infoVisible ? <PanelRightClose className="h-4 w-4" /> : <PanelRightOpen className="h-4 w-4" />}
+                    {infoVisible ? <PanelLeftClose className="h-4 w-4" /> : <PanelLeftOpen className="h-4 w-4" />}
                   </button>
                 </div>
               </div>
@@ -401,48 +449,7 @@ export const FindingDetailPage: React.FC<Props> = ({
       <div className="mx-auto max-w-[1600px] space-y-3 px-3 py-3 sm:px-6 sm:py-4">
         {error && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-800">{error}</div>}
 
-        <div className={`grid items-stretch gap-3 ${infoVisible && evidenceRequired ? 'lg:grid-cols-[minmax(0,1.75fr)_minmax(360px,1fr)] xl:grid-cols-[minmax(0,2.33fr)_minmax(384px,1fr)]' : 'xl:grid-cols-1'}`}>
-          {evidenceRequired && <section className="flex min-h-[620px] min-w-0 flex-col overflow-hidden rounded-2xl border border-rule bg-white shadow-panel lg:h-[calc(100dvh-250px)] lg:min-h-[600px] xl:h-[calc(100dvh-250px)] xl:min-h-[680px]" aria-labelledby="evidence-title">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-rule px-3 py-3 sm:px-4">
-              <h2 id="evidence-title" className="flex items-center gap-2 text-sm font-black text-slate-900"><Paperclip className="h-4 w-4 text-brand-600" />Tài liệu và bằng chứng</h2>
-              {canManageEvidence && <div className="flex flex-wrap items-center justify-end gap-2">
-                {selectedEvidence && <button type="button" onClick={() => setPendingEvidenceRemovalId(selectedEvidence.id)} disabled={busy} className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-red-200 bg-white px-3 py-2 text-xs font-bold text-red-700 hover:bg-red-50 disabled:opacity-50">
-                  <Trash2 className="h-4 w-4" />Xóa để thay thế
-                </button>}
-                <label className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-xl bg-brand-500 px-3 py-2 text-xs font-bold text-white hover:bg-brand-600">
-                  <UploadCloud className="h-4 w-4" />Tải lên
-                  <input type="file" className="hidden" accept=".pdf,.png,.jpg,.jpeg,.docx,.xlsx" onChange={handleUpload} disabled={busy} />
-                </label>
-              </div>}
-            </div>
-            {finding.evidences?.length ? <>
-              <div className="flex gap-2 overflow-x-auto border-b border-rule bg-slate-50 p-2">
-                {finding.evidences.map(evidence => <button key={evidence.id} onClick={() => setSelectedEvidence(evidence)} className={`flex min-h-11 min-w-[220px] items-center gap-2 rounded-xl border p-2 text-left text-xs ${selectedEvidence?.id === evidence.id ? 'border-brand-500 bg-brand-50 ring-1 ring-brand-500/10' : 'border-rule bg-white hover:bg-slate-50'}`}>
-                  <EvidenceIcon evidence={evidence} />
-                  <span className="min-w-0"><span className="block truncate font-bold text-slate-800">{evidence.fileName}</span><span className="mt-0.5 block text-xs text-slate-500">{evidence.status === 'QUARANTINED' ? 'Đang chờ quét an toàn' : evidence.scanResult ? `Đã quét · ${evidence.scanResult.provider ?? 'Scanner'}` : formatBytes(evidence.fileSize)}</span></span>
-                </button>)}
-              </div>
-              {pendingEvidenceRemovalId === selectedEvidence?.id && <div className="flex flex-wrap items-center justify-between gap-2 border-b border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">
-                <span className="min-w-0 truncate font-semibold">Xóa "{selectedEvidence.fileName}" khỏi hồ sơ?</span>
-                <span className="flex shrink-0 items-center gap-2">
-                  <button type="button" onClick={() => setPendingEvidenceRemovalId(null)} disabled={busy} className="min-h-10 rounded-lg border border-rule bg-white px-3 font-bold text-slate-700 disabled:opacity-50">Giữ lại</button>
-                  <button type="button" onClick={handleRevokeEvidence} disabled={busy} className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-red-700 px-3 font-bold text-white disabled:opacity-50">
-                    {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}Xóa
-                  </button>
-                </span>
-              </div>}
-              {selectedEvidence?.scanResult && <div className={`border-b px-3 py-2 text-xs ${selectedEvidence.scanResult.verdict === 'CLEAN' ? 'border-emerald-200 bg-emerald-50 text-emerald-900' : 'border-red-200 bg-red-50 text-red-900'}`}>
-                <strong>Kết quả quét: {selectedEvidence.scanResult.verdict === 'CLEAN' ? 'An toàn' : 'Bị từ chối'}</strong>
-                <span className="ml-1">· {selectedEvidence.scanResult.provider ?? 'Scanner tích hợp'} · {new Date(selectedEvidence.scanResult.scannedAt).toLocaleString('vi-VN')}</span>
-                {selectedEvidence.scanResult.scanReference && <span className="ml-1">· Mã {selectedEvidence.scanResult.scanReference}</span>}
-                {selectedEvidence.scanResult.detail && <span className="ml-1">· {selectedEvidence.scanResult.detail}</span>}
-              </div>}
-              <div className="min-h-0 flex-1 bg-slate-100">{selectedEvidence && (selectedEvidence.status === 'AVAILABLE'
-                ? <EvidenceViewer evidence={selectedEvidence} />
-                : <div className="flex h-full min-h-[360px] flex-col items-center justify-center gap-2 p-8 text-center text-xs text-slate-600"><ShieldCheck className="h-8 w-8 text-amber-600" /><strong>Tệp đang chờ quét an toàn</strong><span>{selectedEvidence.notes || 'Tệp chưa thể xem hoặc dùng để gửi duyệt.'}</span></div>)}</div>
-            </> : <div className="flex min-h-[480px] flex-1 flex-col items-center justify-center p-8 text-center text-xs text-slate-500"><Paperclip className="mb-3 h-8 w-8 text-slate-300" />Chưa có bằng chứng cho mã lỗi này.</div>}
-          </section>}
-
+        <div className={`grid items-stretch gap-3 ${infoVisible && evidenceRequired ? 'lg:grid-cols-[minmax(360px,1fr)_minmax(0,1.75fr)] xl:grid-cols-[minmax(384px,1fr)_minmax(0,2.33fr)]' : 'xl:grid-cols-1'}`}>
           {infoVisible && <section className="min-w-0 space-y-4 rounded-2xl border border-rule bg-white p-4 shadow-panel lg:h-[calc(100dvh-310px)] lg:min-h-[600px] lg:overflow-y-auto xl:h-[calc(100dvh-310px)] xl:min-h-[680px] xl:overflow-y-auto" aria-labelledby="finding-detail-title">
             {loadingFinding && <div className="flex items-center gap-2 text-xs font-semibold text-brand-600" role="status"><Loader2 className="h-4 w-4 animate-spin" />Đang cập nhật chi tiết mã lỗi...</div>}
             <div>
@@ -456,7 +463,7 @@ export const FindingDetailPage: React.FC<Props> = ({
               <h2 id="finding-detail-title" className="text-sm font-black text-slate-900">Nội dung cần giải trình</h2>
               <p className="mt-2 text-justify text-sm font-bold leading-6 text-slate-800">{finding.errorTitle}</p>
               <p className="mt-2 rounded-xl bg-slate-50 p-3 text-justify text-xs leading-5 text-slate-700">{finding.description}</p>
-              <div className={`mt-2 rounded-xl border p-3 text-xs font-bold ${slaTone[finding.slaStatus]}`}>Hạn xử lý {new Date(`${finding.deadlineDate}T00:00:00`).toLocaleDateString('vi-VN')} · {deadlineNotice}</div>
+              <div className={`mt-2 rounded-xl border p-3 text-xs font-bold ${slaTone[finding.slaStatus]}`}>Hạn xử lý {formatDate(finding.deadlineDate)} · {deadlineNotice}</div>
             </div>
 
             {/* `version` tăng sau mỗi lệnh workflow nên dùng làm tín hiệu tải lại. */}
@@ -488,8 +495,7 @@ export const FindingDetailPage: React.FC<Props> = ({
 
             {canSubmit && <ActionPanel title="Chi nhánh khắc phục">
               <textarea value={resolutionNotes} onChange={event => setResolutionNotes(event.target.value)} rows={4} placeholder="Nêu rõ nội dung đã khắc phục, tài liệu và ngày hoàn thành..." className="w-full rounded-xl border border-slate-300 p-3 text-xs focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/15" />
-              <SubmitRoutePicker findingId={finding.id} refreshToken={finding.version} creator={currentUser} disabled={busy} onChange={setSubmitSelections} />
-              <button disabled={busy || !hasAvailableEvidence || resolutionNotes.trim().length < 5} onClick={() => commit(() => api.submitBranch(finding.id, { expectedVersion: finding.version, resolutionNotes, approverSelections: submitSelections }))} className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-brand-500 px-4 py-3 text-xs font-bold text-white disabled:opacity-50">{workflowActionLabels.submitBranch} <ArrowRight className="h-4 w-4" /></button>
+              {!evidenceRequired && submitButton(false)}
             </ActionPanel>}
 
             {waitingForSomeoneElse && <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">Hồ sơ này đã giao cho người duyệt khác. Chỉ người đó duyệt hoặc trả được ở bước này.</p>}
@@ -497,28 +503,19 @@ export const FindingDetailPage: React.FC<Props> = ({
             {isBranchController && <ActionPanel title="Kiểm soát chi nhánh">
               <textarea value={rejectReason} onChange={event => setRejectReason(event.target.value)} rows={3} placeholder="Nhập lý do nếu cần chuyển trả hồ sơ..." className="w-full rounded-xl border border-slate-300 p-3 text-xs focus:border-brand-500 focus:outline-none" />
               <NextStepNotice recipients={recipients} />
-              <div className="grid gap-2 sm:grid-cols-2">
-                <button disabled={busy || !hasAvailableEvidence || !allSubItemsAccepted} onClick={() => commit(() => api.branchControlApprove(finding.id, { expectedVersion: finding.version, notes: recipients?.stage === 'BRANCH_LEADER' ? 'Kiểm soát chi nhánh chuyển hồ sơ lên lãnh đạo chi nhánh.' : 'Kiểm soát chi nhánh chuyển hồ sơ phê duyệt HT.' }))} className="flex min-h-11 items-center justify-center gap-2 rounded-xl bg-brand-500 px-4 py-3 text-xs font-bold text-white disabled:opacity-50"><CheckCircle2 className="h-4 w-4" />{recipients?.stage === 'BRANCH_LEADER' ? workflowActionLabels.branchApproveToLeader : workflowActionLabels.branchApprove}</button>
-                <button disabled={busy || rejectReason.trim().length < 5} onClick={() => commit(() => api.branchControlReject(finding.id, { expectedVersion: finding.version, reason: rejectReason }))} className="flex min-h-11 items-center justify-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-bold text-red-700 disabled:opacity-50"><XCircle className="h-4 w-4" />{workflowActionLabels.returnToBranch}</button>
-              </div>
+              {!evidenceRequired && controllerButtons(false)}
             </ActionPanel>}
 
             {isBranchLeader && <ActionPanel title="Lãnh đạo chi nhánh">
               <textarea value={rejectReason} onChange={event => setRejectReason(event.target.value)} rows={3} placeholder="Nhập lý do nếu cần chuyển trả hồ sơ..." className="w-full rounded-xl border border-slate-300 p-3 text-xs focus:border-brand-500 focus:outline-none" />
               <NextStepNotice recipients={recipients} />
-              <div className="grid gap-2 sm:grid-cols-2">
-                <button disabled={busy || !hasAvailableEvidence || !allSubItemsAccepted} onClick={() => commit(() => api.branchLeaderApprove(finding.id, { expectedVersion: finding.version, notes: 'Lãnh đạo chi nhánh chuyển hồ sơ phê duyệt nội bộ.' }))} className="flex min-h-11 items-center justify-center gap-2 rounded-xl bg-brand-500 px-4 py-3 text-xs font-bold text-white disabled:opacity-50"><CheckCircle2 className="h-4 w-4" />Chuyển phê duyệt HT</button>
-                <button disabled={busy || rejectReason.trim().length < 5} onClick={() => commit(() => api.branchLeaderReject(finding.id, { expectedVersion: finding.version, reason: rejectReason }))} className="flex min-h-11 items-center justify-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-bold text-red-700 disabled:opacity-50"><XCircle className="h-4 w-4" />{workflowActionLabels.returnToBranch}</button>
-              </div>
+              {!evidenceRequired && leaderButtons(false)}
             </ActionPanel>}
 
             {isInternalReviewer && <ActionPanel title="Phê duyệt HT">
               <input value={decisionNumber} onChange={event => setDecisionNumber(event.target.value)} placeholder="Số quyết định/công văn đóng lỗi" className="min-h-11 w-full rounded-xl border border-slate-300 p-3 text-xs focus:border-brand-500 focus:outline-none" />
               <textarea value={rejectReason} onChange={event => setRejectReason(event.target.value)} rows={2} placeholder="Lý do chuyển trả (nếu có)" className="w-full rounded-xl border border-slate-300 p-3 text-xs" />
-              <div className="grid gap-2 sm:grid-cols-2">
-                <button disabled={busy || !hasAvailableEvidence || !allSubItemsAccepted || decisionNumber.trim().length < 2} onClick={() => commit(() => api.internalWaive(finding.id, { expectedVersion: finding.version, decisionNumber }))} className="min-h-11 rounded-xl bg-brand-500 px-4 py-3 text-xs font-bold text-white disabled:opacity-50">{workflowActionLabels.internalApprove}</button>
-                <button disabled={busy || rejectReason.trim().length < 5} onClick={() => commit(() => api.internalReject(finding.id, { expectedVersion: finding.version, reason: rejectReason }))} className="min-h-11 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-bold text-red-700 disabled:opacity-50">{workflowActionLabels.returnToBranch}</button>
-              </div>
+              {!evidenceRequired && internalButtons(false)}
             </ActionPanel>}
 
             {(finding.inspectionTeamCode || finding.sourceRecordCode || finding.businessLine || finding.penaltyProposalCode || finding.referenceDocument) && <details className="group border-t border-rule pt-3">
@@ -537,9 +534,9 @@ export const FindingDetailPage: React.FC<Props> = ({
               <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between text-xs font-black text-slate-800">Thông tin biên bản <ChevronDown className="h-4 w-4 transition group-open:rotate-180" /></summary>
               <div className="mt-2 grid grid-cols-2 gap-2 text-xs">
                 <Detail label="Quyết định kiểm tra" value={finding.decisionNo || 'Chưa có'} />
-                <Detail label="Ngày kiểm tra" value={finding.auditDate ? new Date(finding.auditDate).toLocaleDateString('vi-VN') : 'Chưa có'} />
+                <Detail label="Ngày kiểm tra" value={formatDate(finding.auditDate, 'Chưa có')} />
                 <Detail label="Cán bộ kiểm tra" value={finding.inspectorName || 'Chưa có'} />
-                <Detail label="Hạn xử lý" value={new Date(finding.deadlineDate).toLocaleDateString('vi-VN')} />
+                <Detail label="Hạn xử lý" value={formatDate(finding.deadlineDate)} />
                 <Detail label="Nhóm nợ" value={finding.loanGroup || 'Chưa có'} />
                 <Detail label="Trưởng phòng" value={finding.deptHeadName || 'Chưa xác định'} />
               </div>
@@ -552,8 +549,74 @@ export const FindingDetailPage: React.FC<Props> = ({
 
             {busy && <div className="flex items-center justify-center gap-2 text-xs font-semibold text-brand-600"><RefreshCw className="h-4 w-4 animate-spin" />Đang cập nhật hồ sơ...</div>}
           </section>}
+
+          {evidenceRequired && <div className="flex min-w-0 flex-col gap-3 lg:h-[calc(100dvh-250px)] lg:min-h-[560px]">
+            <section className="flex min-h-[620px] min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-rule bg-white shadow-panel lg:min-h-0" aria-labelledby="evidence-title">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-rule px-3 py-3 sm:px-4">
+                <h2 id="evidence-title" className="flex items-center gap-2 text-sm font-black text-slate-900"><Paperclip className="h-4 w-4 text-brand-600" />Tài liệu và bằng chứng</h2>
+                {canManageEvidence && <div className="flex flex-wrap items-center justify-end gap-2">
+                  {selectedEvidence && <button type="button" onClick={() => setPendingEvidenceRemovalId(selectedEvidence.id)} disabled={busy} className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-red-200 bg-white px-3 py-2 text-xs font-bold text-red-700 hover:bg-red-50 disabled:opacity-50">
+                    <Trash2 className="h-4 w-4" />Xóa để thay thế
+                  </button>}
+                  <label className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-xl bg-brand-500 px-3 py-2 text-xs font-bold text-white hover:bg-brand-600">
+                    <UploadCloud className="h-4 w-4" />Tải lên
+                    <input type="file" className="hidden" accept=".pdf,.png,.jpg,.jpeg,.docx,.xlsx" onChange={handleUpload} disabled={busy} />
+                  </label>
+                </div>}
+              </div>
+              {finding.evidences?.length ? <>
+                <div className="flex gap-2 overflow-x-auto border-b border-rule bg-slate-50 p-2">
+                  {finding.evidences.map(evidence => <button key={evidence.id} onClick={() => setSelectedEvidence(evidence)} className={`flex min-h-11 min-w-[220px] items-center gap-2 rounded-xl border p-2 text-left text-xs ${selectedEvidence?.id === evidence.id ? 'border-brand-500 bg-brand-50 ring-1 ring-brand-500/10' : 'border-rule bg-white hover:bg-slate-50'}`}>
+                    <EvidenceIcon evidence={evidence} />
+                    <span className="min-w-0"><span className="block truncate font-bold text-slate-800">{evidence.fileName}</span><span className="mt-0.5 block text-xs text-slate-500">{evidence.status === 'QUARANTINED' ? 'Đang chờ quét an toàn' : evidence.scanResult ? `Đã quét · ${evidence.scanResult.provider ?? 'Scanner'}` : formatBytes(evidence.fileSize)}</span></span>
+                  </button>)}
+                </div>
+                {pendingEvidenceRemovalId === selectedEvidence?.id && <div className="flex flex-wrap items-center justify-between gap-2 border-b border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">
+                  <span className="min-w-0 truncate font-semibold">Xóa "{selectedEvidence.fileName}" khỏi hồ sơ?</span>
+                  <span className="flex shrink-0 items-center gap-2">
+                    <button type="button" onClick={() => setPendingEvidenceRemovalId(null)} disabled={busy} className="min-h-10 rounded-lg border border-rule bg-white px-3 font-bold text-slate-700 disabled:opacity-50">Giữ lại</button>
+                    <button type="button" onClick={handleRevokeEvidence} disabled={busy} className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-red-700 px-3 font-bold text-white disabled:opacity-50">
+                      {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}Xóa
+                    </button>
+                  </span>
+                </div>}
+                {selectedEvidence?.scanResult && <div className={`border-b px-3 py-2 text-xs ${selectedEvidence.scanResult.verdict === 'CLEAN' ? 'border-emerald-200 bg-emerald-50 text-emerald-900' : 'border-red-200 bg-red-50 text-red-900'}`}>
+                  <strong>Kết quả quét: {selectedEvidence.scanResult.verdict === 'CLEAN' ? 'An toàn' : 'Bị từ chối'}</strong>
+                  <span className="ml-1">· {selectedEvidence.scanResult.provider ?? 'Scanner tích hợp'} · {formatDateTime(selectedEvidence.scanResult.scannedAt)}</span>
+                  {selectedEvidence.scanResult.scanReference && <span className="ml-1">· Mã {selectedEvidence.scanResult.scanReference}</span>}
+                  {selectedEvidence.scanResult.detail && <span className="ml-1">· {selectedEvidence.scanResult.detail}</span>}
+                </div>}
+                <div className="min-h-0 flex-1 bg-slate-100">{selectedEvidence && (selectedEvidence.status === 'AVAILABLE'
+                  ? <EvidenceViewer evidence={selectedEvidence} />
+                  : <div className="flex h-full min-h-[360px] flex-col items-center justify-center gap-2 p-8 text-center text-xs text-slate-600"><ShieldCheck className="h-8 w-8 text-amber-600" /><strong>Tệp đang chờ quét an toàn</strong><span>{selectedEvidence.notes || 'Tệp chưa thể xem hoặc dùng để gửi duyệt.'}</span></div>)}</div>
+              </> : <div className="flex min-h-[480px] flex-1 flex-col items-center justify-center p-8 text-center text-xs text-slate-500"><Paperclip className="mb-3 h-8 w-8 text-slate-300" />Chưa có bằng chứng cho mã lỗi này.</div>}
+            </section>
+            {hasDecisionButtons && <section aria-label="Quyết định ở bước này" className="flex shrink-0 flex-wrap items-center justify-between gap-3 rounded-2xl border border-rule bg-white px-4 py-3 shadow-panel">
+              <p id="decision-hint" className="min-w-0 flex-1 basis-60 text-xs font-semibold text-slate-600">{decisionHint}</p>
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                {canSubmit && submitButton(true)}
+                {isBranchController && controllerButtons(true)}
+                {isBranchLeader && leaderButtons(true)}
+                {isInternalReviewer && internalButtons(true)}
+              </div>
+            </section>}
+          </div>}
         </div>
       </div>
+      {canSubmit && <dialog ref={submitDialogRef} onClose={() => setSubmitDialogOpen(false)} aria-labelledby="submit-dialog-title" className="w-[min(560px,calc(100vw-2rem))] rounded-2xl border border-rule bg-white p-0 text-slate-800 shadow-2xl backdrop:bg-slate-900/50">
+        <div className="space-y-4 p-5">
+          <h2 id="submit-dialog-title" className="text-sm font-black text-slate-900">Chọn người duyệt rồi gửi</h2>
+          {submitDialogOpen && <SubmitRoutePicker findingId={finding.id} refreshToken={finding.version} creator={currentUser} disabled={busy} onChange={setSubmitSelections} />}
+          <div className="flex justify-end gap-2 border-t border-rule pt-4">
+            <button type="button" onClick={() => setSubmitDialogOpen(false)} className="min-h-11 rounded-xl border border-rule bg-white px-4 text-xs font-bold text-slate-700 hover:bg-slate-50">Để sau</button>
+            <button type="button" disabled={busy || !hasAvailableEvidence || resolutionNotes.trim().length < 5} onClick={async () => {
+              await commit(() => api.submitBranch(finding.id, { expectedVersion: finding.version, resolutionNotes, approverSelections: submitSelections }));
+              // Đóng cả khi lỗi để thông báo ở đầu trang không bị hộp thoại che.
+              setSubmitDialogOpen(false);
+            }} className="flex min-h-11 items-center justify-center gap-2 rounded-xl bg-brand-500 px-4 text-xs font-bold text-white disabled:opacity-50">{workflowActionLabels.submitBranch} <ArrowRight className="h-4 w-4" /></button>
+          </div>
+        </div>
+      </dialog>}
     </article>
   );
 };
@@ -561,7 +624,7 @@ export const FindingDetailPage: React.FC<Props> = ({
 const HistoryEntry: React.FC<{ event: NonNullable<Finding['history']>[number] }> = ({ event }) => <li className="relative border-l-2 border-brand-100 pl-3 text-xs leading-4">
   <span className="absolute -left-[5px] top-1 h-2 w-2 rounded-full bg-brand-500" />
   <strong className="text-slate-800">{event.actorName}</strong>
-  <span className="block text-slate-500">{workflowEventLabels[event.command]} · {new Date(event.createdAt).toLocaleString('vi-VN')}</span>
+  <span className="block text-slate-500">{workflowEventLabels[event.command]} · {formatDateTime(event.createdAt)}</span>
   {event.notes && <span className="mt-1 block text-justify text-slate-600">{event.notes}</span>}
 </li>;
 

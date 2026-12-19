@@ -4,6 +4,8 @@ import { ExcelFastIngestionService } from '../../lib/excel-parser';
 import { api, StagedFindingImportView } from '../../services/api';
 import { clearStagedImportCheckpointKey, getOrCreateStagedImportCheckpointKey, stagedImportStorageKey } from '../../services/staged-import-retry';
 import type { AuditCampaign, CampaignImportDraft, CreateAuditCampaignDTO, ReportChannel } from '../../../shared/contracts';
+import { parseDateText, todayIsoDate } from '../../../shared/date-format';
+import { DateInput } from '../common/DateInput';
 import {
   Upload,
   Archive,
@@ -30,23 +32,11 @@ interface FastDataIngestionProps {
   onClose?: () => void;
 }
 
-const normalizeImportedDate = (value?: string) => {
-  const date = value?.trim();
-  if (!date) return undefined;
-  if (/^\d{4}-\d{2}-\d{2}$/.test(date)) return date;
-  const vietnameseDate = date.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
-  if (!vietnameseDate) return undefined;
-  const [, day, month, year] = vietnameseDate;
-  return `${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`;
-};
+const normalizeImportedDate = (value?: string) => (value ? parseDateText(value) ?? undefined : undefined);
 
 type ImportedCampaignForm = Required<Pick<CreateAuditCampaignDTO, 'code' | 'name' | 'decisionNo' | 'startDate' | 'endDate'>>;
 
-const isoDateOffset = (days: number) => {
-  const date = new Date();
-  date.setDate(date.getDate() + days);
-  return date.toISOString().slice(0, 10);
-};
+const isoDateOffset = (days: number) => todayIsoDate(new Date(), days);
 
 const STAGED_IMPORT_CHECKPOINT_SIZE = 250;
 export const FastDataIngestion: React.FC<FastDataIngestionProps> = ({
@@ -550,8 +540,8 @@ export const FastDataIngestion: React.FC<FastDataIngestionProps> = ({
         <div className="grid gap-2 md:grid-cols-5">
           <input aria-label="Mã chuyên đề" value={campaignDraft.code} onChange={event => setCampaignDraft({ ...campaignDraft, code: event.target.value })} placeholder="Mã chuyên đề" className="input" />
           <input aria-label="Tên chuyên đề" value={campaignDraft.name} onChange={event => setCampaignDraft({ ...campaignDraft, name: event.target.value })} placeholder="Tên chuyên đề" className="input md:col-span-2" />
-          <input aria-label="Ngày bắt đầu" type="date" value={campaignDraft.startDate} onChange={event => setCampaignDraft({ ...campaignDraft, startDate: event.target.value })} className="input" />
-          <input aria-label="Ngày kết thúc" type="date" value={campaignDraft.endDate} onChange={event => setCampaignDraft({ ...campaignDraft, endDate: event.target.value })} className="input" />
+          <DateInput ariaLabel="Ngày bắt đầu" value={campaignDraft.startDate} onChange={value => setCampaignDraft(current => current && ({ ...current, startDate: value }))} className="input" />
+          <DateInput ariaLabel="Ngày kết thúc" value={campaignDraft.endDate} onChange={value => setCampaignDraft(current => current && ({ ...current, endDate: value }))} className="input" />
           <input aria-label="Số quyết định" value={campaignDraft.decisionNo} onChange={event => setCampaignDraft({ ...campaignDraft, decisionNo: event.target.value })} placeholder="Số quyết định" className="input md:col-span-3" />
           <button type="button" onClick={createCampaignFromDocument} disabled={isProcessing || !channelId} className="min-h-10 rounded-xl bg-amber-600 px-4 text-xs font-black text-white disabled:opacity-40 md:col-span-2">{isProcessing ? 'Đang tạo...' : 'Tạo và chọn chuyên đề'}</button>
         </div>

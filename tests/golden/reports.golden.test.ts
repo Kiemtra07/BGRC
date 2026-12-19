@@ -23,7 +23,7 @@ const groupsText = (groups: Group[] | undefined, metric: string): string => (gro
 async function exportFile(actor: Actor, payload: unknown) {
   const response = await app.inject({ method: 'POST', url: '/api/v1/reports/exports', headers: { 'x-user-id': userId(actor) }, payload: payload as object });
   // Chỉ giữ phần tên tệp không dấu; phần filename*= mã hóa lại cùng tên nên không thêm thông tin.
-  const disposition = (String(response.headers['content-disposition'] ?? '').match(/filename="([^"]*)"/)?.[1] ?? '-').replace(/\d{4}-\d{2}-\d{2}/g, '<ngày>');
+  const disposition = (String(response.headers['content-disposition'] ?? '').match(/filename="([^"]*)"/)?.[1] ?? '-').replace(/\d{2}-\d{2}-\d{4}/g, '<ngày>');
   return { response, disposition, type: String(response.headers['content-type'] ?? '').split(';')[0] };
 }
 

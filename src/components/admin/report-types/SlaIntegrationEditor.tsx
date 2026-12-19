@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { AlertCircle, CheckCircle2, ExternalLink, FileSpreadsheet, Loader2 } from 'lucide-react';
 import { DynamicFieldDefinition, DynamicSlaConfig, ReportChannelIntegrationConfig, ReportChannelIntegrationReadiness, UserRole } from '../../../../shared/contracts';
 import { api } from '../../../services/api';
+import { formatDate, parseDateList } from '../../../../shared/date-format';
 
 interface Props {
   sla: DynamicSlaConfig;
@@ -18,6 +19,22 @@ const roleOptions: Array<{ value: UserRole; label: string }> = [
   { value: 'INTERNAL_APPROVER', label: 'Người phê duyệt HT' },
   { value: 'SUPERVISOR', label: 'Lãnh đạo' },
 ];
+
+/** Ô nhập ngày nghỉ: người dùng gõ DD/MM/YYYY cách nhau dấu phẩy, hệ thống lưu YYYY-MM-DD đã sắp theo ngày. */
+const HolidayDatesField: React.FC<{ dates: string[]; onChange: (dates: string[]) => void }> = ({ dates, onChange }) => {
+  const shown = (list: string[]) => list.map(item => formatDate(item)).join(', ');
+  const [text, setText] = useState(() => shown(dates));
+  const stored = dates.join(',');
+  // Danh sách đổi từ bên ngoài (nạp lại cấu hình) thì ô hiện theo; đang gõ dở không bị ghi đè.
+  useEffect(() => {
+    if (parseDateList(text).valid.sort().join(',') !== stored) setText(shown(dates));
+  }, [stored]);
+  const { invalid } = parseDateList(text);
+  return <label className="col-span-full text-xs font-bold text-slate-700">Ngày nghỉ bổ sung
+    <input value={text} onChange={event => { setText(event.target.value); onChange(parseDateList(event.target.value).valid.sort()); }} className="mt-1 w-full rounded-lg border border-rule px-3 py-2 text-xs" placeholder="01/01/2026, 30/04/2026" />
+    <span className={`mt-1 block font-normal ${invalid.length ? 'text-red-700' : 'text-slate-500'}`}>{invalid.length ? `Chưa nhận được: ${invalid.join(', ')}. Nhập theo DD/MM/YYYY.` : 'Nhập theo DD/MM/YYYY, cách nhau dấu phẩy. Ngày không hợp lệ không được lưu.'}</span>
+  </label>;
+};
 
 export const SlaIntegrationEditor: React.FC<Props> = ({ sla, integration, readiness, reportName, fields, onSlaChange, onIntegrationChange }) => {
   const [creatingSheet, setCreatingSheet] = useState(false);
@@ -71,10 +88,7 @@ export const SlaIntegrationEditor: React.FC<Props> = ({ sla, integration, readin
           <input type="checkbox" checked={sla.businessDaysOnly} onChange={event => onSlaChange({ ...sla, businessDaysOnly: event.target.checked })} />
           Chỉ tính ngày làm việc (bỏ Thứ Bảy, Chủ nhật và ngày nghỉ bên dưới)
         </label>
-        <label className="col-span-full text-xs font-bold text-slate-700">Ngày nghỉ bổ sung
-          <input value={sla.holidayDates.join(', ')} onChange={event => onSlaChange({ ...sla, holidayDates: [...new Set(event.target.value.split(',').map(value => value.trim()).filter(value => /^\d{4}-\d{2}-\d{2}$/.test(value)))].sort() })} className="mt-1 w-full rounded-lg border border-rule px-3 py-2 text-xs" placeholder="2026-01-01, 2026-04-30" />
-          <span className="mt-1 block font-normal text-slate-500">Nhập theo YYYY-MM-DD. Ngày không hợp lệ không được lưu.</span>
-        </label>
+        <HolidayDatesField dates={sla.holidayDates} onChange={holidayDates => onSlaChange({ ...sla, holidayDates })} />
       </div>
     </section>
 

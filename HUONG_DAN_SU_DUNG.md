@@ -198,6 +198,7 @@ Worker SLA chạy theo lịch cấu hình (mặc định 08:30 giờ Việt Nam)
 | Minh chứng báo lỗi | Kiểm tra loại tệp, MIME, kích thước 25 MB và kết nối kho lưu trữ. |
 | SLA chưa đổi | Kiểm tra hạn xử lý và thời điểm worker; không sửa `workflowStatus` bằng tay. |
 | Số liệu khác đồng nghiệp | Hai người có thể khác phạm vi dữ liệu hoặc vai trò; dùng cùng bộ lọc để đối chiếu. |
+| Gõ ngày không được | Mọi ô ngày nhập theo DD/MM/YYYY, ví dụ 26/11/2026; gõ liền 26112026 thì ô tự chèn dấu gạch chéo. Ngày không có thật (31/02) bị báo lỗi và chưa được đưa vào điều kiện lọc. Ngày trong màn hình, tệp báo cáo và nhật ký xuất cũng theo DD/MM/YYYY, giờ ghi sau ngày theo giờ Việt Nam. Tên tệp tải về dùng DD-MM-YYYY vì tên tệp không chứa được dấu gạch chéo. |
 
 ## 12. Tài liệu liên quan
 

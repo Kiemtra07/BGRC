@@ -1,3 +1,5 @@
+import { formatDate } from '../../shared/date-format';
+
 export type ReportExportValue = string | number | boolean | null | undefined;
 
 export interface ReportExportColumn {
@@ -61,7 +63,8 @@ const xmlEscape = (value: ReportExportValue): string => String(value ?? '')
   .replaceAll('"', '&quot;')
   .replaceAll("'", '&apos;');
 
-const htmlValue = (value: ReportExportValue): string => {
+const htmlValue = (value: ReportExportValue, kind?: ReportExportColumn['kind']): string => {
+  if (kind === 'date' && typeof value === 'string') return formatDate(value);
   if (typeof value === 'number') return value.toLocaleString('vi-VN');
   if (typeof value === 'boolean') return value ? 'Có' : 'Không';
   return String(value ?? '');
@@ -73,7 +76,7 @@ export function renderReportHtml(report: FullReportExport): string {
       <table>
         <thead><tr>${columns.map(column => `<th>${xmlEscape(column.label)}</th>`).join('')}</tr></thead>
         <tbody>${rows.length > 0
-          ? rows.map(row => `<tr>${row.map((value, index) => `<td class="${columns[index]?.kind === 'number' ? 'number' : ''}">${xmlEscape(htmlValue(value))}</td>`).join('')}</tr>`).join('')
+          ? rows.map(row => `<tr>${row.map((value, index) => `<td class="${columns[index]?.kind === 'number' ? 'number' : ''}">${xmlEscape(htmlValue(value, columns[index]?.kind))}</td>`).join('')}</tr>`).join('')
           : `<tr><td colspan="${columns.length}">Không có dữ liệu phù hợp.</td></tr>`}</tbody>
       </table>
     </div>`;

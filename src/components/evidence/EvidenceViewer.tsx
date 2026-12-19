@@ -7,6 +7,7 @@ import type { PDFDocumentLoadingTask, PDFDocumentProxy, RenderTask } from 'pdfjs
 import { EvidenceObject } from '../../../shared/contracts';
 import { api } from '../../services/api';
 import { EvidenceFailure, EvidenceLoadError } from '../../lib/evidence-errors';
+import { formatDate } from '../../../shared/date-format';
 
 interface Props {
   evidence: EvidenceObject;
@@ -303,6 +304,6 @@ function useObjectUrl(blob: Blob | null) {
 
 function formatCell(value: unknown): string {
   if (value === null || value === undefined) return '';
-  if (value instanceof Date) return value.toLocaleDateString('vi-VN');
+  if (value instanceof Date) return formatDate(value);
   return String(value);
 }

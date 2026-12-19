@@ -34,7 +34,7 @@ describe('xuất Excel đúng báo cáo đang xem', () => {
     const named = await exportXlsx({ reportName: 'Sai sót quá hạn theo chi nhánh' });
     const disposition = String(named.response.headers['content-disposition']);
     expect(disposition).toContain('attachment');
-    expect(decodeURIComponent(disposition.split("filename*=UTF-8''")[1])).toMatch(/^Sai sót quá hạn theo chi nhánh - \d{4}-\d{2}-\d{2}\.xlsx$/);
+    expect(decodeURIComponent(disposition.split("filename*=UTF-8''")[1])).toMatch(/^Sai sót quá hạn theo chi nhánh - \d{2}-\d{2}-\d{4}\.xlsx$/);
 
     const retitled = await exportXlsx({ reportName: 'Mẫu gốc', presentation: { title: 'Báo cáo tuần 47', metrics: {} } });
     expect(decodeURIComponent(String(retitled.response.headers['content-disposition']).split("filename*=UTF-8''")[1])).toMatch(/^Báo cáo tuần 47 - /);
@@ -153,5 +153,34 @@ describe('xuất Excel đúng báo cáo đang xem', () => {
       payload: { columns, format: 'csv', query: design, reportName: 'Báo cáo CSV thử' },
     });
     expect(decodeURIComponent(String(csv.headers['content-disposition']).split("filename*=UTF-8''")[1])).toMatch(/^Báo cáo CSV thử - .*\.csv$/);
+  });
+
+  it('mọi định dạng xuất ngày theo DD/MM/YYYY, không còn YYYY-MM-DD', async () => {
+    const ISO_DATE = /\b\d{4}-\d{2}-\d{2}\b/;
+    const rules = [{ key: 'date.deadline', operator: 'op.between', from: '2026-01-01', to: '2026-12-31' }];
+    const exportAs = (format: 'csv' | 'html' | 'xlsx', extra: Record<string, unknown>) => app.inject({
+      method: 'POST', url: '/api/v1/reports/exports', headers,
+      payload: { columns, format, query: { ...design, rules }, ...extra },
+    });
+
+    const csv = await exportAs('csv', { section: 'detail' });
+    const csvLines = csv.payload.replace(/^\uFEFF/, '').split('\r\n');
+    const headerCells = csvLines[0].split(',').map(cell => cell.replace(/^"|"$/g, ''));
+    const deadlineIndex = headerCells.indexOf('Hạn xử lý');
+    expect(deadlineIndex, csvLines[0]).toBeGreaterThanOrEqual(0);
+    expect(csvLines[1].split(',')[deadlineIndex].replace(/^"|"$/g, '')).toMatch(/^\d{2}\/\d{2}\/\d{4}$/);
+    expect(csv.payload).not.toMatch(ISO_DATE);
+
+    const html = await exportAs('html', { section: 'detail' });
+    expect(html.payload).toMatch(/\b\d{2}\/\d{2}\/\d{4}\b/);
+    expect(html.payload).toContain('01/01/2026 đến 31/12/2026');
+    expect(html.payload).not.toMatch(ISO_DATE);
+
+    const info = await readSheet(Buffer.from((await exportAs('xlsx', {})).rawPayload), 2);
+    const exportedAt = info.find(row => row[0] === 'Thời điểm xuất');
+    expect(String(exportedAt?.[1])).toMatch(/^\d{2}\/\d{2}\/\d{4} \d{2}:\d{2}:\d{2}$/);
+    const condition = info.map(row => row.map(String).join(' ')).find(text => text.includes('01/01/2026'));
+    expect(condition, 'điều kiện lọc ngày phải ghi DD/MM/YYYY').toContain('31/12/2026');
+    expect(info.map(row => row.map(String).join(' ')).join('\n')).not.toMatch(ISO_DATE);
   });
 });

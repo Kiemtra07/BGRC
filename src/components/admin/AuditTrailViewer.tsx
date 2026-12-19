@@ -2,15 +2,11 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useConfirm } from '../common/ConfirmDialog';
 import { AlertCircle, Download, History, RefreshCw, Search, Trash2 } from 'lucide-react';
 import { AuditLogEntry, UserRole, WorkflowCommand } from '../../../shared/contracts';
+import { formatDateTime } from '../../../shared/date-format';
 import { api } from '../../services/api';
 import { securityEventLabels, userRoleLabels, workflowEventLabels } from '../../content/ui-copy';
 
-const formatTimestamp = (value: string): string => {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime())
-    ? value
-    : new Intl.DateTimeFormat('vi-VN', { dateStyle: 'short', timeStyle: 'medium' }).format(date);
-};
+const formatTimestamp = (value: string): string => formatDateTime(value, { seconds: true });
 
 const isWorkflowCommand = (eventType: string): eventType is WorkflowCommand => eventType in workflowEventLabels;
 const eventLabel = (eventType: string): string => {

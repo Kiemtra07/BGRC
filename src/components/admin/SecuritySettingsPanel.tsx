@@ -4,6 +4,7 @@ import { MfaPolicy, SecuritySettingsResponse, mfaPolicyLabels } from '../../../s
 import { api } from '../../services/api';
 import { QrCode } from '../common/QrCode';
 import { useStepUp } from '../common/StepUpDialog';
+import { formatDateTime } from '../../../shared/date-format';
 
 /**
  * Google Authenticator is a system policy, not a per-account preference. Enrolment is still
@@ -127,7 +128,7 @@ export const SecuritySettingsPanel: React.FC = () => {
 
   const dirty = draft !== data.settings.mfaPolicy;
   const changed = data.settings.updatedByName
-    ? `${data.settings.updatedByName} · ${new Date(data.settings.updatedAt).toLocaleString('vi-VN')}`
+    ? `${data.settings.updatedByName} · ${formatDateTime(data.settings.updatedAt)}`
     : 'Chưa thay đổi lần nào';
 
   return (
