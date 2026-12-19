@@ -5,6 +5,26 @@ import { describe, expect, it } from 'vitest';
 const root = process.cwd();
 const read = (relativePath: string) => fs.readFileSync(path.join(root, relativePath), 'utf8');
 
+/**
+ * Vỏ ứng dụng nằm ở nhiều tệp: App.tsx giữ phiên, điều hướng và địa chỉ; thanh đầu trang, danh sách
+ * khách hàng, khung màn hồ sơ, hộp đổi mật khẩu, danh mục và hàng đợi tìm kiếm có tệp riêng. Các bài dưới đây khẳng
+ * định về vỏ ứng dụng nói chung nên đọc cả nhóm.
+ */
+const appShellFiles = [
+  'src/App.tsx',
+  'src/components/common/AppHeader.tsx',
+  'src/components/auth/ChangePasswordDialog.tsx',
+  'src/components/portal/CustomerCaseList.tsx',
+  'src/components/portal/CasesWorkspace.tsx',
+  'src/hooks/useCaseListView.ts',
+  'src/hooks/useAppRoute.ts',
+  'src/hooks/useSession.ts',
+  'src/hooks/useCatalog.ts',
+  'src/hooks/useFindingQueue.ts',
+  'src/lib/case-queue.ts',
+];
+const readAppShell = () => appShellFiles.map(read).join('\n');
+
 describe('UI and business terminology architecture', () => {
   it('uses branch control terminology and does not expose cluster approval roles', () => {
     const activeSources = [
@@ -52,13 +72,13 @@ describe('UI and business terminology architecture', () => {
     const html = read('index.html');
     expect(read('src/index.css')).toContain('--brand-primary: #006b68');
     expect(read('src/main.tsx')).toContain("@fontsource/roboto/400.css");
-    expect(read('src/App.tsx')).toContain('bg-[#006b68]');
+    expect(readAppShell()).toContain('bg-[#006b68]');
     expect(html).not.toContain('fonts.googleapis.com');
     expect(html).not.toContain('fonts.gstatic.com');
   });
 
   it('provides customer-level mobile cards, evidence comparison, import and reports workspaces', () => {
-    expect(read('src/App.tsx')).toContain('data-testid="customer-card"');
+    expect(readAppShell()).toContain('data-testid="customer-card"');
     expect(read('src/components/portal/FindingDetailPage.tsx')).toContain('Tài liệu và bằng chứng');
     expect(read('src/components/portal/FindingDetailPage.tsx')).toContain('Nội dung cần giải trình');
     expect(read('src/components/internal/FastDataIngestion.tsx')).toContain('api.importFindings');
@@ -81,16 +101,18 @@ describe('UI and business terminology architecture', () => {
   });
 
   it('loads expensive workspaces and admin catalog only when requested', () => {
-    const appSource = read('src/App.tsx');
+    const appSource = readAppShell();
     expect(appSource).toContain("lazy(() => import('./components/internal/FastDataIngestion')");
     expect(appSource).not.toContain("import { FastDataIngestion } from './components/internal/FastDataIngestion'");
-    expect(appSource).toContain("surface !== 'ADMIN'");
+    // Danh mục quản trị chỉ tải khi đang ở trang Cấu hình và có quyền: App truyền cổng, hook thoát sớm nếu chưa mở.
+    expect(appSource).toContain("adminActive: surface === 'ADMIN' && canConfigureCatalog");
+    expect(appSource).toContain('if (!adminActive || adminCatalogLoaded) return;');
     expect(appSource).toContain('adminCatalogLoaded');
     expect(appSource).not.toContain('label="Nạp dữ liệu"');
   });
 
   it('opens the configuration shell without waiting for the admin catalog request', () => {
-    const appSource = read('src/App.tsx');
+    const appSource = readAppShell();
     const apiSource = read('src/services/api.ts');
     const serverSource = read('server/src/app.ts');
 
@@ -113,7 +135,7 @@ describe('UI and business terminology architecture', () => {
   });
 
   it('lets authorized head-office roles configure campaigns and report types', () => {
-    const appSource = read('src/App.tsx');
+    const appSource = readAppShell();
     const portal = read('src/components/admin/AdminPortal.tsx');
     const permissions = read('src/components/admin/ButtonPermissionMatrix.tsx');
     const serverSource = read('server/src/app.ts');
@@ -129,7 +151,7 @@ describe('UI and business terminology architecture', () => {
   });
 
   it('keeps the case queue compact while reserving cluster for filtering context', () => {
-    const appSource = read('src/App.tsx');
+    const appSource = readAppShell();
 
     expect(appSource).not.toContain('>Cụm địa bàn</th>');
     expect(appSource).not.toContain('>{customer.clusterName}</td>');
@@ -248,7 +270,7 @@ describe('UI and business terminology architecture', () => {
   });
 
   it('uses one capability matrix and does not expose catalog actions before bootstrap completes', () => {
-    const appSource = read('src/App.tsx');
+    const appSource = readAppShell();
     const adminSource = read('src/components/admin/AdminPortal.tsx');
     const permissions = read('shared/contracts/permissions.ts');
     expect(appSource).toContain('hasAppCapability');
@@ -277,7 +299,7 @@ describe('UI and business terminology architecture', () => {
   });
 
   it('uses a full-page case view, edge sidebar controls and real PDF/Excel viewers', () => {
-    const appSource = read('src/App.tsx');
+    const appSource = readAppShell();
     const detailSource = read('src/components/portal/FindingDetailPage.tsx');
     const sidebarSource = read('src/components/portal/WorkspaceSidebar.tsx');
     const viewerSource = read('src/components/evidence/EvidenceViewer.tsx');
@@ -470,14 +492,14 @@ describe('UI and business terminology architecture', () => {
   });
 
   it('invalidates paged finding requests when a new search or reset starts', () => {
-    const appSource = read('src/App.tsx');
+    const appSource = readAppShell();
     expect(appSource).toContain('const token = searchToken.current;');
     expect(appSource).toContain('if (token !== searchToken.current) return;');
     expect(appSource).toContain('searchToken.current += 1;');
   });
 
   it('keeps the consolidated app and customer headers keyboard accessible', () => {
-    const appSource = read('src/App.tsx');
+    const appSource = readAppShell();
     const detailSource = read('src/components/portal/FindingDetailPage.tsx');
     const menuSource = read('src/components/common/UserMenu.tsx');
     expect(appSource).toContain('<UserMenu');
@@ -490,7 +512,7 @@ describe('UI and business terminology architecture', () => {
 
   it('shows the shared SLA labels, a deadline warning and the overdue dashboard KPI', () => {
     const copy = read('src/content/ui-copy.ts');
-    const appSource = read('src/App.tsx');
+    const appSource = readAppShell();
     const detailSource = read('src/components/portal/FindingDetailPage.tsx');
     // Thẻ số quá hạn nay nằm trong `ScopeSummaryTabs`, vì nó phải hiển thị được cho cả hai phạm vi
     // (toàn bộ dữ liệu của người dùng và riêng chuyên đề vừa tìm) chứ không chỉ một.
@@ -550,7 +572,7 @@ describe('UI and business terminology architecture', () => {
   });
 
   it('routes each report type to the capture screen its presentation mode calls for', () => {
-    const app = read('src/App.tsx');
+    const app = readAppShell();
     const grid = read('src/components/reports/FindingGridWorkspace.tsx');
 
     // The tabular screen is selected by the channel's configured mode, not hard-coded per channel.

@@ -27,7 +27,8 @@ describe('authentication UI architecture', () => {
   });
 
   it('reveals login after identity check instead of waiting on authenticated bootstrap', () => {
-    const appSource = read('src/App.tsx');
+    // Phiên đăng nhập và lượt khởi động nằm trong hook useSession, không còn ở App.tsx.
+    const appSource = read('src/hooks/useSession.ts');
     const identityCheck = appSource.indexOf('const me = await api.getMe();');
     const authGate = appSource.indexOf('setAuthChecked(true);', identityCheck);
     const bootstrapCall = appSource.indexOf('void bootstrapData();', authGate);
@@ -43,7 +44,7 @@ describe('authentication UI architecture', () => {
   });
 
   it('uses one authenticated bootstrap request for initial workspace data', () => {
-    const appSource = read('src/App.tsx');
+    const appSource = read('src/hooks/useSession.ts');
     const apiSource = read('src/services/api.ts');
     const serverSource = read('server/src/app.ts');
 
@@ -91,11 +92,11 @@ describe('authentication UI architecture', () => {
   });
 
   it('clears only the signed-out user\'s resumable import state after logout succeeds', () => {
-    const appSource = read('src/App.tsx');
+    const appSource = read('src/hooks/useSession.ts');
     const logoutRequest = appSource.indexOf('await api.logout();');
     const clearImportSession = appSource.indexOf('clearStagedImportSession(sessionStorage, currentUser.id);');
 
-    expect(appSource).toContain("import { clearStagedImportSession } from './services/staged-import-retry';");
+    expect(appSource).toContain("import { clearStagedImportSession } from '../services/staged-import-retry';");
     expect(logoutRequest).toBeGreaterThanOrEqual(0);
     expect(clearImportSession).toBeGreaterThan(logoutRequest);
   });
