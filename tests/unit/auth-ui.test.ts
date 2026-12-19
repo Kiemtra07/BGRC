@@ -17,6 +17,9 @@ describe('authentication UI architecture', () => {
     expect(loginSource).not.toContain('Google Authenticator');
     expect(loginSource).not.toContain('mfaCode');
     expect(loginSource).toContain('Email đăng nhập');
+    // Bản local đăng nhập bằng tên đăng nhập không có dấu @; ô type="email" sẽ bị trình duyệt chặn.
+    expect(loginSource).not.toContain('type="email" inputMode="email"');
+    expect(loginSource).toMatch(/type="text" inputMode="email"[^>]*autoComplete="username"/);
     expect(loginSource).toContain('Đăng nhập');
     expect(apiSource).not.toContain("'x-user-id'");
     expect(apiSource).toContain("credentials: 'same-origin'");

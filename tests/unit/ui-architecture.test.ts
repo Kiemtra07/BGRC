@@ -471,9 +471,12 @@ describe('UI and business terminology architecture', () => {
   it('keeps the consolidated app and customer headers keyboard accessible', () => {
     const appSource = read('src/App.tsx');
     const detailSource = read('src/components/portal/FindingDetailPage.tsx');
-    expect(appSource).toContain('aria-label="Đăng xuất"');
+    const menuSource = read('src/components/common/UserMenu.tsx');
+    expect(appSource).toContain('<UserMenu');
+    expect(menuSource).toContain('Đăng xuất');
+    expect(menuSource).toContain('Đổi mật khẩu');
     expect(appSource).not.toContain('aria-label="Chuyển người dùng"');
-    expect(appSource).toContain('focus-visible:ring-white/70');
+    expect(menuSource).toContain('focus-visible:ring-white/70');
     expect(detailSource).toContain('focus-visible:ring-white/70');
   });
 

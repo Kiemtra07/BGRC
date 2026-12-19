@@ -46,7 +46,7 @@ try {
     await shot('02-ho-so');
 
     await page.reload({ waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Đăng xuất' }).waitFor();
+    await page.getByRole('button', { name: /^Tài khoản/ }).waitFor();
     await expectPath(caseUrl, 'Sau khi tải lại trang');
     if (await page.getByRole('heading', { name: /Chờ bạn xử lý/ }).isVisible()) throw new Error('Tải lại ở /ho-so/... phải mở hồ sơ, không về danh sách.');
 
@@ -58,7 +58,7 @@ try {
   await page.getByRole('navigation', { name: 'Điều hướng chính' }).getByRole('button', { name: 'Báo cáo' }).click();
   await expectPath('/bao-cao', 'Mở Báo cáo');
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await page.getByRole('button', { name: 'Đăng xuất' }).waitFor();
+  await page.getByRole('button', { name: /^Tài khoản/ }).waitFor();
   await expectPath('/bao-cao', 'Tải lại ở Báo cáo');
   await page.goBack();
   await expectPath('/', 'Quay lại từ Báo cáo');
@@ -70,7 +70,7 @@ try {
     await page.getByRole('button', { name: 'Nhật ký', exact: true }).click();
     await expectPath('/cau-hinh/nhat-ky', 'Mở tab Nhật ký');
     await page.reload({ waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Đăng xuất' }).waitFor();
+    await page.getByRole('button', { name: /^Tài khoản/ }).waitFor();
     await expectPath('/cau-hinh/nhat-ky', 'Tải lại ở tab Nhật ký');
     await page.getByRole('heading', { name: 'Nhật ký xử lý' }).waitFor();
     await page.goBack();

@@ -48,6 +48,14 @@ export const criteriaToQuery = (criteria: QueueSearchCriteria): Record<string, s
     Object.entries(criteria).filter((entry): entry is [string, string] => Boolean(entry[1]?.trim())),
   );
 
+/** Hai bộ điều kiện cho cùng một kết quả hay không; trường rỗng và trường vắng coi như nhau. */
+export const sameCriteria = (left: QueueSearchCriteria, right: QueueSearchCriteria): boolean => {
+  const a = criteriaToQuery(left);
+  const b = criteriaToQuery(right);
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every(key => a[key] === b[key]);
+};
+
 export const countCriteria = (criteria: QueueSearchCriteria): number =>
   Object.values(criteria).filter(value => Boolean(value?.trim())).length;
 

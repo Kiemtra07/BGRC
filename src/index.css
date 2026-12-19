@@ -309,7 +309,6 @@ table,
   .login-shell .login-panel { padding: 0.875rem 1.25rem; }
   .login-shell .login-panel-copy { margin-top: 0.5rem; padding-top: 0; }
   .login-shell .login-panel-highlight { min-height: 0; }
-  .login-shell .login-panel-lede,
   .login-shell .login-panel-detail,
   .login-shell .login-panel-dots { display: none; }
   .login-shell .login-form-pane { padding-top: 0.625rem; padding-bottom: 0.625rem; }

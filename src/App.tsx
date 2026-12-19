@@ -1,7 +1,7 @@
 import React, { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import {
   BarChart3, ChevronRight, FileUp, LayoutDashboard,
-  Plus, Search, Settings, LogOut, Menu, TriangleAlert, Key as KeyIcon,
+  Plus, Search, Settings, Menu, TriangleAlert,
 } from 'lucide-react';
 import { AuditCampaign, DashboardSummary, Finding, LoginDTO, MyWorkQueue, OrgUnit, ReportChannel, UserProfile, WebFormFindingDTO, WorkspaceTarget, coplusRoleLabel, hasAppCapability } from '../shared/contracts';
 import { ApiError, api } from './services/api';
@@ -11,9 +11,10 @@ import { WebFormFindingModal } from './components/ingestion/WebFormFindingModal'
 import { FindingGridWorkspace } from './components/reports/FindingGridWorkspace';
 import { UserProfile as LegacyUserProfile } from './types';
 import { slaStatusLabels, userRoleLabels, workflowStatusLabels } from './content/ui-copy';
+import { UserMenu } from './components/common/UserMenu';
 import { LoginPage } from './components/auth/LoginPage';
 import { CodeChip, EmptyHint, SlaPill, WorkflowPill } from './components/common/StatusPill';
-import { QueueSearchCriteria, QueueSearchPanel, criteriaToQuery, emptySearchCriteria } from './components/portal/QueueSearchPanel';
+import { QueueSearchCriteria, QueueSearchPanel, criteriaToQuery, emptySearchCriteria, sameCriteria } from './components/portal/QueueSearchPanel';
 import { ScopeSummaryTabs, SummaryScope } from './components/portal/ScopeSummaryTabs';
 import { MyWorkList } from './components/portal/MyWorkList';
 import { AdminTab, AppRoute, parseRoute, routeToPath, surfaceTitles } from './lib/app-route';
@@ -257,7 +258,8 @@ export const App: React.FC = () => {
       setWorkQueue(bootstrap.work);
       // Chuyên đề mới nhất được điền sẵn vào form để lần tìm đầu tiên chỉ còn một cú bấm.
       if (bootstrap.campaigns.length) {
-        setDraftCriteria(previous => previous.campaignId ? previous : { ...previous, campaignId: bootstrap.campaigns[0].id });
+        // Điều kiện đã khôi phục từ địa chỉ được giữ nguyên, kể cả khi nó cố ý không có chuyên đề.
+        setDraftCriteria(previous => previous.campaignId || criteriaFromUrl.current ? previous : { ...previous, campaignId: bootstrap.campaigns[0].id });
       }
     } catch (reason) {
       const message = reason instanceof ApiError && reason.code === 'STATE_MERGE_CONFLICT'
@@ -338,6 +340,7 @@ export const App: React.FC = () => {
       }
       setCurrentUser(null);
       urlSyncStarted.current = false;
+      criteriaFromUrl.current = false;
       firstUrlSync.current = true;
       setUrlSyncReady(false);
       window.history.replaceState(null, '', '/');
@@ -513,6 +516,7 @@ export const App: React.FC = () => {
   // Mỗi màn hình có một đường dẫn riêng (/ho-so/<mã>, /bao-cao, ...), nên F5 giữ nguyên vị trí, nút
   // Quay lại của trình duyệt đi đúng chỗ và gửi được liên kết một hồ sơ cho đồng nghiệp.
   const urlSyncStarted = React.useRef(false);
+  const criteriaFromUrl = React.useRef(false);
   const firstUrlSync = React.useRef(true);
   const baseTitle = React.useRef(document.title);
   const [urlSyncReady, setUrlSyncReady] = useState(false);
@@ -527,14 +531,32 @@ export const App: React.FC = () => {
     const allowed = target.surface === 'IMPORT' ? canImport : target.surface === 'ADMIN' ? canConfigureCatalog : true;
     setSurface(allowed ? target.surface : 'CASES');
     if (allowed && target.adminTab) setAdminTab(target.adminTab);
+    if (target.surface === 'CASES') {
+      if (target.search) {
+        // Mở lại một liên kết có điều kiện tìm kiếm, hoặc bấm Quay lại về một lần tìm trước đó.
+        const wanted = { ...emptySearchCriteria(), ...target.search };
+        if (!hasSearched || !sameCriteria(wanted, criteria)) {
+          criteriaFromUrl.current = true;
+          setDraftCriteria(wanted);
+          void runSearch(wanted, { focusCampaignTab: true });
+        }
+      } else if (hasSearched) {
+        // Quay lại địa chỉ gốc không kèm điều kiện: trở về danh sách việc của tôi.
+        const cleared = emptySearchCriteria();
+        setCriteria(cleared);
+        setDraftCriteria(cleared);
+        setHasSearched(false);
+        setListView('WORK');
+      }
+    }
     setSelectedCase(null);
     setSelectedFindingId(undefined);
-  }, [canImport, canConfigureCatalog]);
+  }, [canImport, canConfigureCatalog, hasSearched, criteria]);
 
   useEffect(() => {
     if (!currentUser || urlSyncStarted.current) return;
     urlSyncStarted.current = true;
-    void applyRoute(parseRoute(window.location.pathname)).finally(() => setUrlSyncReady(true));
+    void applyRoute(parseRoute(window.location.pathname + window.location.search)).finally(() => setUrlSyncReady(true));
   }, [currentUser, applyRoute]);
 
   useEffect(() => {
@@ -543,18 +565,19 @@ export const App: React.FC = () => {
       surface,
       findingId: surface === 'CASES' && selectedCase ? selectedFindingId : undefined,
       adminTab: surface === 'ADMIN' ? adminTab : undefined,
+      search: surface === 'CASES' && !selectedCase && hasSearched ? criteriaToQuery(criteria) : undefined,
     });
-    if (window.location.pathname !== path) {
+    if (window.location.pathname + window.location.search !== path) {
       // Lần đồng bộ đầu chỉ chuẩn hóa địa chỉ đang mở, không thêm một bước vào lịch sử.
       if (firstUrlSync.current) window.history.replaceState(null, '', path);
       else window.history.pushState(null, '', path);
     }
     firstUrlSync.current = false;
-  }, [currentUser, urlSyncReady, surface, selectedCase, selectedFindingId, adminTab]);
+  }, [currentUser, urlSyncReady, surface, selectedCase, selectedFindingId, adminTab, hasSearched, criteria]);
 
   useEffect(() => {
     if (!currentUser) return;
-    const onPopState = () => { void applyRoute(parseRoute(window.location.pathname)); };
+    const onPopState = () => { void applyRoute(parseRoute(window.location.pathname + window.location.search)); };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
   }, [currentUser, applyRoute]);
@@ -597,10 +620,13 @@ export const App: React.FC = () => {
             {canConfigureCatalog && <NavButton active={surface === 'ADMIN'} onClick={() => navigateTo('ADMIN')} icon={<Settings />} label="Cấu hình" />}
           </nav>
           <div className="ml-auto flex shrink-0 items-center gap-2">
-            <div className="hidden text-right md:block"><div className="text-xs font-bold">{currentUser?.fullName}</div><div className="text-xs text-teal-100">{currentUser?.department || currentUser?.branchName || currentUser?.clusterName || 'Chưa phân công'}</div></div>
-            <div title={currentUser.coplusRole ? `${currentUser.coplusRole} · ${coplusRoleLabel(currentUser.coplusRole)}` : userRoleLabels[currentUser.primaryRole]} className="hidden max-w-[280px] truncate rounded-lg border border-white/15 bg-white/10 px-3 py-2 text-xs font-bold text-white sm:block">{currentUser.coplusRole ? `${currentUser.coplusRole} · ${coplusRoleLabel(currentUser.coplusRole)}` : userRoleLabels[currentUser.primaryRole]}</div>
-            <button type="button" onClick={() => setPasswordModalOpen(true)} aria-label="Đổi mật khẩu" title="Đổi mật khẩu" className="grid h-11 w-11 place-items-center rounded-xl border border-white/20 bg-white/10 text-white hover:bg-white/20"><KeyIcon /></button>
-            <button type="button" onClick={logout} aria-label="Đăng xuất" title="Đăng xuất" className="grid h-11 w-11 place-items-center rounded-xl border border-white/20 bg-white/10 text-white hover:bg-white/20"><LogOut className="h-4 w-4" /></button>
+            <UserMenu
+              fullName={currentUser.fullName}
+              unit={currentUser.department || currentUser.branchName || currentUser.clusterName || 'Chưa phân công'}
+              roleText={currentUser.coplusRole ? coplusRoleLabel(currentUser.coplusRole) : userRoleLabels[currentUser.primaryRole]}
+              onChangePassword={() => setPasswordModalOpen(true)}
+              onLogout={logout}
+            />
           </div>
         </div>
       </header>

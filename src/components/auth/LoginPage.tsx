@@ -7,11 +7,14 @@ interface LoginPageProps {
   onForgotPassword?: (email: string) => Promise<void>;
 }
 
-/** Ba câu này luân phiên ở bảng bên trái; giữ ngắn để đọc trọn trong một nhịp đổi. */
+/**
+ * Ba câu luân phiên ở bảng bên trái, theo thứ tự: rủi ro đến từ đâu, vì sao phải theo dõi, và
+ * một sai sót chỉ được đóng khi nào. Giữ ngắn để đọc trọn trong một nhịp đổi.
+ */
 const PANEL_HIGHLIGHTS = [
-  { title: 'Mỗi sai sót một hồ sơ', detail: 'Ghi từ lúc kiểm tra phát hiện cho tới khi Hội sở đóng lỗi.' },
-  { title: 'Minh chứng nằm trong hồ sơ', detail: 'Tệp đính kèm, người phụ trách và hạn xử lý của từng mã lỗi ở cùng một chỗ.' },
-  { title: 'Duyệt qua từng cấp', detail: 'Chi nhánh gửi, kiểm soát duyệt, Hội sở đóng lỗi. Mỗi bước đều có trong nhật ký.' },
+  { title: 'Rủi ro bắt đầu từ sai sót kiểm tra', detail: 'Đoàn kiểm tra phát hiện sai sót ở từng khách hàng. Mỗi mã lỗi thành một hồ sơ cần khắc phục.' },
+  { title: 'Chưa khắc phục thì rủi ro còn đó', detail: 'Hồ sơ chưa đóng vẫn là rủi ro. Mỗi hồ sơ có người phụ trách và hạn xử lý, hồ sơ quá hạn được đếm riêng.' },
+  { title: 'Đóng lỗi phải có căn cứ', detail: 'Chi nhánh giải trình kèm minh chứng, kiểm soát chi nhánh và Hội sở duyệt từng cấp, mỗi bước ghi vào nhật ký.' },
 ] as const;
 
 const HIGHLIGHT_INTERVAL_MS = 5_200;
@@ -248,11 +251,6 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin, onForgotPassword 
 
           <div className="login-panel-copy relative mt-auto max-w-xl pt-5 sm:pt-24 lg:pt-36">
             <h1 className="login-panel-title max-w-[12ch] text-[1.625rem] font-black leading-[1.18] tracking-[-0.01em] text-white sm:text-4xl sm:tracking-[-0.015em] lg:text-5xl lg:leading-[1.14]">Quản lý hồ sơ kiểm tra</h1>
-            {/* Câu này lặp ý với câu highlight ngay dưới; trên mobile chỗ đứng quý hơn nên bỏ hẳn. */}
-            <p className="login-panel-lede mt-4 hidden max-w-md text-sm leading-6 text-teal-50/75 sm:block sm:text-[0.9375rem]">
-              Dùng tài khoản do quản trị viên cấp.
-            </p>
-
             {/* `key` đổi theo câu đang hiện để React gắn lại node và animation chạy lại từ đầu. */}
             <div className="login-panel-highlight mt-3 min-h-[40px] max-w-md border-l-2 border-teal-200/25 pl-3 sm:mt-7 sm:min-h-[78px] sm:pl-4">
               <p key={`title-${highlightIndex}`} className="login-rise text-[0.8125rem] font-bold text-white sm:text-sm">{highlight.title}</p>
@@ -294,7 +292,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin, onForgotPassword 
                 <span className="mb-1.5 flex items-center justify-between gap-3 sm:mb-2">Email đăng nhập <span className="text-xs font-semibold uppercase tracking-[0.12em] text-slate-400">Bắt buộc</span></span>
                 <span className="login-field group flex min-h-12 items-center gap-3 rounded-2xl border border-slate-200 bg-white px-4 sm:min-h-14 transition-colors focus-within:border-brand-500/70 focus-within:ring-0">
                   <UserRound className="h-4 w-4 shrink-0 text-slate-400 transition-colors group-focus-within:text-brand-600" />
-                  <input type="email" autoComplete="username" value={username} onChange={event => setUsername(event.target.value)} className="min-w-0 flex-1 bg-transparent text-[0.9375rem] font-medium text-slate-900 outline-none placeholder:text-slate-400 focus-visible:outline-none" placeholder="Nhập email doanh nghiệp" autoFocus />
+                  <input type="text" inputMode="email" autoCapitalize="none" spellCheck={false} autoComplete="username" value={username} onChange={event => setUsername(event.target.value)} className="min-w-0 flex-1 bg-transparent text-[0.9375rem] font-medium text-slate-900 outline-none placeholder:text-slate-400 focus-visible:outline-none" placeholder="Nhập email doanh nghiệp" autoFocus />
                 </span>
               </label>
 

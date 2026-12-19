@@ -25,7 +25,7 @@ const expectVisible = async (locator, expected, label) => {
 
 const open = async findingId => {
   await page.goto(`${APP_URL}/ho-so/${findingId}`, { waitUntil: 'domcontentloaded' });
-  await page.getByRole('button', { name: 'Đăng xuất' }).waitFor();
+  await page.getByRole('button', { name: /^Tài khoản/ }).waitFor();
   await page.getByText(/Các mã lỗi của khách hàng/).waitFor();
   await page.waitForTimeout(400);
 };

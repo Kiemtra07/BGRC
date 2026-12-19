@@ -1,6 +1,6 @@
 const APP_URL = 'http://localhost:3000';
 
-const accounts = {
+export const accounts = {
   admin: {
     expectedUserId: 'user-admin',
     credentials: { username: 'admin.hethong', password: 'AuditAdmin@2026' },
@@ -40,5 +40,5 @@ export async function loginAs(page, accountName) {
   }
 
   await page.goto(APP_URL, { waitUntil: 'networkidle' });
-  await page.getByRole('button', { name: 'Đăng xuất' }).waitFor();
+  await page.getByRole('button', { name: /^Tài khoản/ }).waitFor();
 }
