@@ -21,7 +21,7 @@ export const WorkspaceSidebar: React.FC<Props> = ({ channels, selectedChannelId,
     {/* The panel is already labelled for assistive tech; a repeated all-caps title row only
         spent a row of vertical space, so the collapse control now stands alone. */}
     <div className={`flex min-h-12 items-center border-b border-rule ${collapsed ? 'justify-center px-2' : 'justify-end px-2'}`}>
-      <button type="button" onClick={onToggle} aria-label={collapsed ? 'Mở rộng thanh bên' : 'Thu gọn thanh bên'} title={collapsed ? 'Mở rộng thanh bên' : 'Thu gọn thanh bên'} className="flex h-10 w-10 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-brand-50 hover:text-brand-600">
+      <button type="button" onClick={onToggle} aria-label={collapsed ? 'Mở rộng thanh bên' : 'Thu gọn thanh bên'} title={collapsed ? 'Mở rộng thanh bên' : 'Thu gọn thanh bên'} className="flex h-10 w-10 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-brand-50 hover:text-brand-600">
         {collapsed ? <PanelLeftOpen className="h-5 w-5" /> : <PanelLeftClose className="h-5 w-5" />}
       </button>
     </div>
@@ -59,7 +59,7 @@ export const WorkspaceSidebar: React.FC<Props> = ({ channels, selectedChannelId,
 const SidebarSection: React.FC<{ collapsed: boolean; icon: React.ReactElement; title: string; count?: number; children: React.ReactNode }> = ({ collapsed, icon, title, count, children }) => (
   <section className="border-b border-rule p-3 last:border-b-0">
     <div className={`mb-2 flex min-h-7 items-center gap-2 ${collapsed ? 'justify-center' : 'px-1'}`} title={collapsed ? title : undefined}>
-      <span className="relative text-slate-400">
+      <span className="relative text-slate-500">
         {React.cloneElement(icon, { className: 'h-4 w-4' } as React.SVGAttributes<SVGElement>)}
         {collapsed && typeof count === 'number' && count > 0 && <span data-numeric className="absolute -right-3 -top-2 flex h-4 min-w-4 items-center justify-center rounded-full bg-brand-500 px-1 text-xs font-black text-white">{count}</span>}
       </span>
@@ -81,9 +81,9 @@ const TargetItems: React.FC<{ items: WorkspaceTarget[]; empty: string; collapsed
         </span>
         <ChevronRight className="mt-1 h-4 w-4 shrink-0 text-slate-300 transition-colors group-hover:text-brand-600" aria-hidden />
       </button>
-      {onTogglePriority && <button type="button" onClick={() => onTogglePriority(item)} aria-label={item.isPriority ? `Bỏ ưu tiên ${item.label}` : `Ưu tiên ${item.label}`} aria-pressed={Boolean(item.isPriority)} title={item.isPriority ? 'Bỏ ưu tiên giám sát' : 'Ưu tiên giám sát'} className={`grid min-h-11 w-10 shrink-0 place-items-center rounded-lg transition-colors ${item.isPriority ? 'text-amber-500' : 'text-slate-200 hover:text-amber-500 group-hover:text-slate-400'}`}><Star className={`h-4 w-4 ${item.isPriority ? 'fill-current' : ''}`} /></button>}
+      {onTogglePriority && <button type="button" onClick={() => onTogglePriority(item)} aria-label={item.isPriority ? `Bỏ ưu tiên ${item.label}` : `Ưu tiên ${item.label}`} aria-pressed={Boolean(item.isPriority)} title={item.isPriority ? 'Bỏ ưu tiên giám sát' : 'Ưu tiên giám sát'} className={`grid min-h-11 w-10 shrink-0 place-items-center rounded-lg transition-colors ${item.isPriority ? 'text-amber-500' : 'text-slate-200 hover:text-amber-500 group-hover:text-slate-500'}`}><Star className={`h-4 w-4 ${item.isPriority ? 'fill-current' : ''}`} /></button>}
     </div>)}
-    {items.length > 6 && <p data-numeric className="px-2 pt-1 text-xs font-semibold text-slate-400">Còn {items.length - 6} mục khác</p>}
+    {items.length > 6 && <p data-numeric className="px-2 pt-1 text-xs font-semibold text-slate-500">Còn {items.length - 6} mục khác</p>}
   </div>;
 };
 

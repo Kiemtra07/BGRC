@@ -510,7 +510,7 @@ export const FastDataIngestion: React.FC<FastDataIngestionProps> = ({
           <button
             onClick={onClose}
             aria-label="Đóng"
-            className="grid h-10 w-10 shrink-0 place-items-center rounded-xl text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700"
+            className="grid h-10 w-10 shrink-0 place-items-center rounded-xl text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-700"
           >
             <X className="h-4 w-4" />
           </button>
@@ -672,7 +672,7 @@ export const FastDataIngestion: React.FC<FastDataIngestionProps> = ({
                 <ClipboardPaste className="w-4 h-4 text-info" />
                 Dán dữ liệu từ Excel
               </span>
-              <span className="text-slate-400">Dữ liệu dạng bảng</span>
+              <span className="text-slate-500">Dữ liệu dạng bảng</span>
             </div>
             <textarea
               rows={5}

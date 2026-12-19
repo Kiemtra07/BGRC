@@ -75,7 +75,7 @@ export const MyWorkList: React.FC<Props> = ({ items, loading = false, onOpen }) 
                   </span>
                   <span data-numeric className={`text-xs font-semibold ${late ? 'text-risk' : 'text-slate-600'}`}>{deadline.text}</span>
                 </span>
-                <ChevronRight aria-hidden className="hidden h-4 w-4 shrink-0 text-slate-400 group-hover:text-brand-600 sm:block" />
+                <ChevronRight aria-hidden className="hidden h-4 w-4 shrink-0 text-slate-500 group-hover:text-brand-600 sm:block" />
               </button>
             </li>
           );

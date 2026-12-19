@@ -125,4 +125,4 @@ const Field: React.FC<{ label: string; children: React.ReactNode }> = ({ label, 
     })}
   </label>
 );
-const Info: React.FC<{ label: string; value: string; icon: React.ReactNode }> = ({ label, value, icon }) => <div className="rounded-xl border border-rule bg-slate-50 p-3"><div className="flex items-center gap-2 text-xs font-bold text-slate-400">{icon}{label}</div><div className="mt-1 text-xs font-bold text-slate-800">{value}</div></div>;
+const Info: React.FC<{ label: string; value: string; icon: React.ReactNode }> = ({ label, value, icon }) => <div className="rounded-xl border border-rule bg-slate-50 p-3"><div className="flex items-center gap-2 text-xs font-bold text-slate-500">{icon}{label}</div><div className="mt-1 text-xs font-bold text-slate-800">{value}</div></div>;

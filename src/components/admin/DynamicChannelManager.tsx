@@ -43,7 +43,7 @@ export const DynamicChannelManager: React.FC<Props> = ({ channels, onChannelCrea
             <button type="button" onClick={() => setEditor('NEW')} className="inline-flex items-center justify-center gap-2 rounded-lg bg-brand-500 px-3 py-2 text-xs font-bold text-white hover:bg-brand-600"><Plus className="h-4 w-4" /> Tạo loại báo cáo</button>
           </div>
         </div>
-        <div className="relative mt-4 max-w-lg"><Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" /><input value={search} onChange={event => setSearch(event.target.value)} placeholder="Tìm theo mã, tên hoặc đơn vị..." className="w-full rounded-lg border border-rule py-2 pl-9 pr-3 text-xs focus:border-brand-500 focus:outline-none" /></div>
+        <div className="relative mt-4 max-w-lg"><Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-500" /><input value={search} onChange={event => setSearch(event.target.value)} placeholder="Tìm theo mã, tên hoặc đơn vị..." className="w-full rounded-lg border border-rule py-2 pl-9 pr-3 text-xs focus:border-brand-500 focus:outline-none" /></div>
       </div>
 
       {actionError && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-semibold text-red-700">{actionError}</div>}
@@ -64,7 +64,7 @@ export const DynamicChannelManager: React.FC<Props> = ({ channels, onChannelCrea
                 {pendingDeleteId === channel.id ? <div role="group" aria-label={`Xác nhận xóa ${channel.name}`} className="flex items-center gap-1 rounded-lg bg-red-50 p-1">
                   <button type="button" onClick={() => remove(channel)} disabled={deletingId === channel.id} className="min-h-8 rounded-md bg-red-600 px-2 text-xs font-bold text-white disabled:opacity-50">{deletingId === channel.id ? 'Đang xóa...' : 'Xóa'}</button>
                   <button type="button" onClick={() => setPendingDeleteId(undefined)} disabled={deletingId === channel.id} className="min-h-8 rounded-md px-2 text-xs font-bold text-slate-600 hover:bg-white disabled:opacity-50">Hủy</button>
-                </div> : <button type="button" aria-label={`Xóa ${channel.name}`} onClick={() => { setActionError(undefined); setPendingDeleteId(channel.id); }} className="rounded-lg p-2 text-slate-400 hover:bg-red-50 hover:text-red-600"><Trash2 className="h-4 w-4" /></button>}
+                </div> : <button type="button" aria-label={`Xóa ${channel.name}`} onClick={() => { setActionError(undefined); setPendingDeleteId(channel.id); }} className="rounded-lg p-2 text-slate-500 hover:bg-red-50 hover:text-red-600"><Trash2 className="h-4 w-4" /></button>}
               </div>
             </div>
           ))}

@@ -157,7 +157,7 @@ const EditDialog: React.FC<{ definition: ReportDefinition; onClose: () => void; 
             ))}
           </div>
         </fieldset>
-        <label className={`flex min-h-10 items-start gap-2 rounded-lg border border-rule px-3 py-2 text-xs font-semibold ${roles.length ? 'text-slate-700' : 'text-slate-400'}`}>
+        <label className={`flex min-h-10 items-start gap-2 rounded-lg border border-rule px-3 py-2 text-xs font-semibold ${roles.length ? 'text-slate-700' : 'text-slate-500'}`}>
           <input type="checkbox" className="mt-0.5" checked={standard && roles.length > 0} disabled={roles.length === 0} onChange={event => setStandard(event.target.checked)} />
           <span>Đặt làm báo cáo chuẩn<span className="block font-normal text-slate-500">Hiện ở mục "Báo cáo chuẩn", tách khỏi báo cáo người dùng tự lưu. Cần chọn ít nhất một vai trò.</span></span>
         </label>

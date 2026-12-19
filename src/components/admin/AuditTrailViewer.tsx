@@ -106,7 +106,7 @@ export const AuditTrailViewer: React.FC = () => {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <label className="relative block w-full sm:max-w-md">
           <span className="sr-only">Tìm trong nhật ký</span>
-          <Search className="absolute left-3.5 top-3 h-4 w-4 text-slate-400" />
+          <Search className="absolute left-3.5 top-3 h-4 w-4 text-slate-500" />
           <input
             type="search"
             placeholder="Tìm theo sự kiện, người thao tác, CIF, mã lỗi..."
@@ -214,7 +214,7 @@ export const AuditTrailViewer: React.FC = () => {
                       </td>
                       <td className="px-5 py-3.5">
                         <div className="font-bold text-slate-900">{log.actorName}</div>
-                        <div className="mt-0.5 text-xs text-slate-400">{roleLabel(log.actorRole)}</div>
+                        <div className="mt-0.5 text-xs text-slate-500">{roleLabel(log.actorRole)}</div>
                       </td>
                       <td className="px-5 py-3.5 font-bold text-brand-600">{log.targetEntity}</td>
                       <td className="max-w-md px-5 py-3.5 leading-5 text-slate-600">{log.details}</td>

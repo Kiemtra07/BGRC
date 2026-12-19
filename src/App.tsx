@@ -733,7 +733,7 @@ export const App: React.FC = () => {
                 const risky = key === 'OVERDUE' && filterCounts.OVERDUE > 0;
                 return <button key={key} type="button" onClick={() => setFilter(key)} aria-pressed={active} className={`inline-flex min-h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 text-xs font-bold transition-colors ${active ? 'bg-brand-500 text-white' : risky ? 'bg-risk-surface text-risk hover:bg-risk-surface/70' : 'text-slate-600 hover:bg-slate-100'}`}>
                   {label}
-                  <span data-numeric className={`text-xs font-black tabular-nums ${active ? 'text-white/80' : risky ? 'text-risk' : 'text-slate-400'}`}>{filterCounts[key]}</span>
+                  <span data-numeric className={`text-xs font-black tabular-nums ${active ? 'text-white/80' : risky ? 'text-risk' : 'text-slate-500'}`}>{filterCounts[key]}</span>
                 </button>;
               })}
               <span className="ml-auto hidden shrink-0 self-center whitespace-nowrap pl-3 text-xs text-slate-500 xl:block">Phím tắt: J, K đổi dòng; Enter mở; / tìm kiếm</span>
@@ -871,7 +871,7 @@ const CustomerRow: React.FC<{ findings: Finding[]; active?: boolean; onOpen: () 
     <td className="px-4 py-3"><ErrorCodeBadges findings={findings} /></td>
     <td className="px-4 py-3"><CaseStatusBadge findings={findings} /></td>
     <td className="px-4 py-3 text-right">
-      <button type="button" onClick={onOpen} aria-label={`Mở hồ sơ ${customer.customerName}`} className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg border border-transparent text-slate-400 transition-colors group-hover:border-brand-200 group-hover:bg-white group-hover:text-brand-600"><ChevronRight className="h-4 w-4" /></button>
+      <button type="button" onClick={onOpen} aria-label={`Mở hồ sơ ${customer.customerName}`} className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg border border-transparent text-slate-500 transition-colors group-hover:border-brand-200 group-hover:bg-white group-hover:text-brand-600"><ChevronRight className="h-4 w-4" /></button>
     </td>
   </tr>;
 };

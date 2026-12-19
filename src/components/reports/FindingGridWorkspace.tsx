@@ -191,7 +191,7 @@ export const FindingGridWorkspace: React.FC<Props> = ({ findings, currentUser, o
               <td className="px-3 py-2 align-top"><div className="font-bold text-slate-900">{finding.customerName}</div><div className="mt-0.5 font-mono text-xs font-bold text-brand-600">CIF {finding.cif}</div></td>
               <td className="px-3 py-2 align-top font-mono text-xs font-black text-brand-600">{finding.errorCode}</td>
               <td className="max-w-[260px] px-3 py-2 align-top text-slate-700">{finding.errorTitle}</td>
-              <td className="px-3 py-2 align-top">{finding.riskLevel ? <span className={`rounded-md px-2 py-1 text-xs font-bold ring-1 ${riskTone[finding.riskLevel]}`}>{riskLevelLabels[finding.riskLevel]}</span> : <span className="text-xs text-slate-400">Chưa chấm</span>}</td>
+              <td className="px-3 py-2 align-top">{finding.riskLevel ? <span className={`rounded-md px-2 py-1 text-xs font-bold ring-1 ${riskTone[finding.riskLevel]}`}>{riskLevelLabels[finding.riskLevel]}</span> : <span className="text-xs text-slate-500">Chưa chấm</span>}</td>
               <td className="px-3 py-2 align-top text-xs font-semibold text-slate-600">{workflowStatusLabels[finding.workflowStatus]}</td>
               <td className="px-3 py-2 align-top text-xs text-slate-600">{formatDate(finding.deadlineDate)}</td>
               <td className="px-3 py-2 align-top">
@@ -199,7 +199,7 @@ export const FindingGridWorkspace: React.FC<Props> = ({ findings, currentUser, o
                   ? <><textarea rows={2} value={note} onChange={event => setDraft(finding.id, event.target.value)} placeholder="Nhập giải trình, tối thiểu 5 ký tự..." className="w-full rounded-lg border border-rule px-2 py-1.5 text-xs" aria-label={`Giải trình ${finding.cif} ${finding.errorCode}`} />{unsent && <span className="mt-0.5 block text-xs font-bold text-amber-700">Chưa gửi</span>}</>
                   : <span className="block text-xs text-slate-500">{locked ? 'Cần đính kèm tài liệu tại hồ sơ' : note || '—'}</span>}
               </td>
-              <td className="px-3 py-2 align-top"><button type="button" aria-label={`Mở hồ sơ ${finding.cif}`} onClick={() => onOpenCase(finding)} className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-brand-600"><ChevronRight className="h-4 w-4" /></button></td>
+              <td className="px-3 py-2 align-top"><button type="button" aria-label={`Mở hồ sơ ${finding.cif}`} onClick={() => onOpenCase(finding)} className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-brand-600"><ChevronRight className="h-4 w-4" /></button></td>
             </tr>;
           })}
         </tbody>

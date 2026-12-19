@@ -87,7 +87,7 @@ export const UserMenu: React.FC<UserMenuProps> = ({ fullName, unit, roleText, on
         aria-controls={open ? menuId : undefined}
         onClick={() => setOpen(current => !current)}
         onKeyDown={event => { if (event.key === 'ArrowDown' && !open) { event.preventDefault(); setOpen(true); } }}
-        className="flex min-h-11 items-center gap-2.5 rounded-xl border border-white/20 bg-white/10 py-1 pl-1.5 pr-2.5 text-left text-white hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
+        className="flex min-h-11 items-center gap-2.5 rounded-xl border border-white/20 bg-white/10 py-1 pl-1.5 pr-2.5 text-left text-white hover:bg-brand-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
       >
         <span aria-hidden="true" className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-white text-xs font-black text-brand-600">{initialsOf(fullName)}</span>
         <span className="hidden min-w-0 md:block">

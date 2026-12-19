@@ -106,7 +106,7 @@ export const ReportFieldChips: React.FC<ReportFieldChipsProps> = ({
       <div>
         <h3 className="mb-1.5 flex items-center gap-1.5 text-xs font-black uppercase tracking-wide text-slate-500">
           <Columns3 className="h-3 w-3" />Trường để nhóm và lọc
-          <span className="font-semibold normal-case tracking-normal text-slate-400">(kéo vào vùng bên dưới hoặc bấm để thêm)</span>
+          <span className="font-semibold normal-case tracking-normal text-slate-500">(kéo vào vùng bên dưới hoặc bấm để thêm)</span>
         </h3>
         <div className="mb-2 flex flex-wrap items-center gap-1.5 rounded-lg border border-dashed border-slate-300 bg-white/70 px-2 py-1.5 text-xs font-bold text-slate-500">
           <span className="mr-0.5">Bấm một trường sẽ đưa vào:</span>
@@ -127,7 +127,7 @@ export const ReportFieldChips: React.FC<ReportFieldChipsProps> = ({
             <details key={group.title} open={index === 0 || group.fields.some(field => placementOf(field.key))} className="rounded-lg border border-rule bg-white">
               <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between px-3 text-xs font-bold text-slate-700">
                 <span>{group.title}</span>
-                <span className="text-xs font-semibold text-slate-400">{group.fields.length} trường</span>
+                <span className="text-xs font-semibold text-slate-500">{group.fields.length} trường</span>
               </summary>
               <div className="flex flex-wrap gap-1.5 border-t border-rule p-2">
                 {group.fields.map(field => (
@@ -150,7 +150,7 @@ export const ReportFieldChips: React.FC<ReportFieldChipsProps> = ({
       <div>
         <h3 className="mb-1.5 flex items-center gap-1.5 text-xs font-black uppercase tracking-wide text-slate-500">
           <Sigma className="h-3 w-3" />Số cần đo
-          <span className="font-semibold normal-case tracking-normal text-slate-400">(bấm để thêm hoặc bỏ khỏi vùng Đo bằng)</span>
+          <span className="font-semibold normal-case tracking-normal text-slate-500">(bấm để thêm hoặc bỏ khỏi vùng Đo bằng)</span>
         </h3>
         <div className="flex max-h-36 min-h-10 flex-wrap content-start gap-1.5 overflow-y-auto pr-1">
           {metrics.map(metric => {

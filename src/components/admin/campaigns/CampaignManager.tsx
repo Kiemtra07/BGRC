@@ -162,7 +162,7 @@ export const CampaignManager: React.FC<Props> = ({ canProvisionDrive, campaigns,
       </div>
       <label className="relative block w-full md:max-w-xs">
         <span className="sr-only">Tìm chuyên đề</span>
-        <Search className="pointer-events-none absolute left-3.5 top-3 h-4 w-4 text-slate-400" />
+        <Search className="pointer-events-none absolute left-3.5 top-3 h-4 w-4 text-slate-500" />
         <input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Tìm mã, tên, số quyết định..." className="min-h-10 w-full rounded-xl border border-rule bg-white pl-10 pr-4 text-xs font-medium outline-none focus:border-brand-500" />
       </label>
       <span data-numeric className="shrink-0 text-xs font-semibold text-slate-500">{visibleCampaigns.length}/{campaigns.length} chuyên đề</span>

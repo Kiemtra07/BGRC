@@ -39,7 +39,7 @@ const matrix: PermissionRow[] = [
 
 const PermissionCell: React.FC<{ allowed: boolean; role: string; action: string }> = ({ allowed, role, action }) => (
   <span
-    className={`inline-flex h-8 w-8 items-center justify-center rounded-lg ${allowed ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-400'}`}
+    className={`inline-flex h-8 w-8 items-center justify-center rounded-lg ${allowed ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}
     title={`${role}: ${allowed ? 'được phép' : 'không được phép'} ${action}`}
     aria-label={`${role}: ${allowed ? 'được phép' : 'không được phép'} ${action}`}
   >

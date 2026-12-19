@@ -95,7 +95,7 @@ const UserDirectoryTable: React.FC<{
                 </td>
                 <td className="px-4 py-3">
                   <span className="inline-flex items-center rounded-md border border-brand-100 bg-brand-50 px-1.5 py-[2px] text-xs font-bold text-brand-700">{userRoleLabels[user.primaryRole]}</span>
-                  {user.coplusRole && <div className="mt-1 font-mono text-xs text-slate-400">{user.coplusRole}</div>}
+                  {user.coplusRole && <div className="mt-1 font-mono text-xs text-slate-500">{user.coplusRole}</div>}
                 </td>
                 <td className="px-4 py-3 text-xs text-slate-600">
                   <div className="font-semibold text-slate-700">{user.internalTeamName || user.branchName || user.clusterName || 'Chưa phân đơn vị'}</div>
@@ -561,7 +561,7 @@ export const UserManager: React.FC<Props> = ({ users, orgUnits, loading = false,
         </div>
 
         <div className="mt-5 grid gap-3 sm:grid-cols-3">
-          <div className="rounded-xl bg-slate-50 p-3"><div className="text-xs font-bold text-slate-400">Người dùng</div><div className="mt-1 text-xl font-black text-slate-900">{users.length}</div></div>
+          <div className="rounded-xl bg-slate-50 p-3"><div className="text-xs font-bold text-slate-500">Người dùng</div><div className="mt-1 text-xl font-black text-slate-900">{users.length}</div></div>
           <div className="rounded-xl bg-brand-50 p-3"><div className="text-xs font-bold text-brand-700">Nhóm nội bộ</div><div className="mt-1 text-xl font-black text-brand-600">{internalTeams.length}</div></div>
           <div className="rounded-xl bg-info-surface p-3"><div className="text-xs font-bold text-info">Cụm / chi nhánh</div><div className="mt-1 text-xl font-black text-info">{clusters.length} / {branches.length}</div></div>
         </div>
@@ -602,7 +602,7 @@ export const UserManager: React.FC<Props> = ({ users, orgUnits, loading = false,
           </div>
           <label className="relative block w-full md:max-w-sm">
             <span className="sr-only">Tìm người dùng</span>
-            <Search className="absolute left-3.5 top-3 h-4 w-4 text-slate-400" />
+            <Search className="absolute left-3.5 top-3 h-4 w-4 text-slate-500" />
             <input type="search" placeholder="Tìm tên, email, nhóm, cụm, chi nhánh..." value={searchTerm} onChange={event => setSearchTerm(event.target.value)} className="min-h-10 w-full rounded-xl border border-rule bg-white pl-10 pr-4 text-xs font-medium outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/15" />
           </label>
         </div>
@@ -689,7 +689,7 @@ export const UserManager: React.FC<Props> = ({ users, orgUnits, loading = false,
             return (
               <article key={cluster.id} className="rounded-2xl border border-rule bg-white p-4 shadow-panel sm:p-5">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-                  <div className="flex items-center gap-3"><span className="rounded-xl bg-brand-500 p-2 text-white"><MapPinned className="h-4 w-4" /></span><div><div className="text-xs font-bold text-slate-400">Cụm địa bàn</div><h4 className="text-base font-bold text-slate-900">{cluster.name}</h4></div></div>
+                  <div className="flex items-center gap-3"><span className="rounded-xl bg-brand-500 p-2 text-white"><MapPinned className="h-4 w-4" /></span><div><div className="text-xs font-bold text-slate-500">Cụm địa bàn</div><h4 className="text-base font-bold text-slate-900">{cluster.name}</h4></div></div>
                   <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-slate-600">{clusterBranches.length} chi nhánh · {clusterUserCount} người dùng</span>
                 </div>
                 <div className="mt-4 grid gap-4 xl:grid-cols-2">

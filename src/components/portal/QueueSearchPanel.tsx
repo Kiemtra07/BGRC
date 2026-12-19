@@ -93,7 +93,7 @@ const dateClass = 'min-h-10 w-full rounded-lg border border-rule bg-white px-2.5
 
 const Field: React.FC<{ label: string; children: React.ReactNode }> = ({ label, children }) => (
   <label className="block min-w-0">
-    <span className="mb-1 block text-xs font-bold uppercase tracking-wide text-slate-400">{label}</span>
+    <span className="mb-1 block text-xs font-bold uppercase tracking-wide text-slate-500">{label}</span>
     {children}
   </label>
 );
@@ -185,7 +185,7 @@ export const QueueSearchPanel: React.FC<QueueSearchPanelProps> = ({
         </div>
         <label className="relative min-w-0 flex-1 basis-full sm:basis-52">
           <span className="sr-only">Từ khoá</span>
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" aria-hidden />
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" aria-hidden />
           {/* Không có `autoComplete="off"` thì trình duyệt coi ô trống này là ô đăng nhập và tự
               điền email của người dùng vào, khiến lần tìm đầu tiên chạy với một từ khoá không ai gõ
               và trả về 0 kết quả một cách khó hiểu. */}

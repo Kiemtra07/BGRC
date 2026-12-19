@@ -21,7 +21,7 @@ export function scopeTabLabel(user: UserProfile | null): string {
 }
 
 const toneClass = {
-  brand: { icon: 'text-slate-400', value: 'text-slate-900' },
+  brand: { icon: 'text-slate-500', value: 'text-slate-900' },
   risk: { icon: 'text-risk', value: 'text-risk' },
   ok: { icon: 'text-ok', value: 'text-ok' },
 } as const;

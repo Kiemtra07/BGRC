@@ -139,7 +139,7 @@ export const AdminPortal: React.FC<Props> = ({
               aria-current={isActive ? 'page' : undefined}
               className={`relative flex shrink-0 items-center gap-2 whitespace-nowrap px-3.5 py-2.5 text-xs font-bold transition-colors ${isActive ? 'text-brand-600' : 'text-slate-500 hover:text-slate-800'}`}
             >
-              <Icon className={`w-4 h-4 ${isActive ? 'text-brand-500' : 'text-slate-400'}`} />
+              <Icon className={`w-4 h-4 ${isActive ? 'text-brand-500' : 'text-slate-500'}`} />
               <span>{tab.label}</span>
               {/* The required brand navigation colour, carried by the active-tab indicator. */}
               <span aria-hidden className={`absolute inset-x-1 -bottom-px h-0.5 rounded-full ${isActive ? 'bg-[#006b68]' : 'bg-transparent'}`} />

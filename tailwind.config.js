@@ -34,6 +34,8 @@ export default {
         ok: { DEFAULT: '#067647', surface: '#ecfdf3', border: '#abefc6' },
         info: { DEFAULT: '#175cd3', surface: '#eff8ff', border: '#b2ddff' },
         idle: { DEFAULT: '#475467', surface: '#f8fafc', border: '#e2e8f0' },
+        // slate-500 mặc định (#64748b) chỉ đạt 4,18:1 trên nền brand-50 và 4,33:1 trên canvas; bản này đạt 4,5:1 trở lên ở cả hai.
+        slate: { 500: '#5a6980' },
         canvas: '#f1f5f5',
         rule: '#e3ebeb',
       },

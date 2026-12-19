@@ -414,7 +414,7 @@ export const FindingDetailPage: React.FC<Props> = ({
                     return <button key={item.id} role="tab" aria-selected={active} onClick={() => setSelectedId(item.id)} className={`min-h-14 min-w-[190px] snap-start rounded-xl border px-3 py-2 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 sm:min-w-[220px] ${active ? 'border-white bg-white text-slate-900 shadow-lg' : 'border-white/25 bg-white/10 text-white hover:bg-white/20'}`}>
                       <span className="flex items-center justify-between gap-2">
                         <span className={`font-mono text-xs font-black ${active ? 'text-brand-600' : 'text-white'}`}>{item.errorCode}</span>
-                        <span aria-label={`Trạng thái SLA: ${slaStatusLabels[item.slaStatus]}`} className={`rounded border px-1.5 py-0.5 text-xs font-bold ${active ? slaTone[item.slaStatus] : 'border-white/20 bg-white/10 text-white'}`}>{slaStatusLabels[item.slaStatus]}</span>
+                        <span aria-label={`Trạng thái SLA: ${slaStatusLabels[item.slaStatus]}`} className={`rounded border px-1.5 py-0.5 text-xs font-bold ${active ? slaTone[item.slaStatus] : 'border-white/20 bg-brand-900/30 text-white'}`}>{slaStatusLabels[item.slaStatus]}</span>
                       </span>
                       <span title={item.errorTitle} className={`mt-1 line-clamp-2 break-words text-xs font-semibold ${active ? 'text-slate-700' : 'text-teal-50'}`}>{item.errorTitle}</span>
                     </button>;
@@ -491,7 +491,7 @@ export const FindingDetailPage: React.FC<Props> = ({
 
             {finding.rejectionReason && <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-justify text-xs text-red-800"><strong>Lý do chuyển trả:</strong> {finding.rejectionReason}</div>}
             {finding.resolutionNotes && <div className="rounded-xl border border-brand-200 bg-brand-50 p-3 text-justify text-xs leading-5 text-brand-800"><strong>Giải trình chi nhánh:</strong> {finding.resolutionNotes}</div>}
-            {finding.dynamicPayload && Object.keys(finding.dynamicPayload).length > 0 && <section className="overflow-hidden rounded-xl border border-rule" aria-label="Dữ liệu báo cáo"><h3 className="bg-slate-50 px-3 py-2 text-xs font-black text-slate-800">Dữ liệu báo cáo</h3><dl className={`grid gap-px bg-slate-200 ${finding.presentationMode === 'EXCEL_GRID' ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>{Object.entries(finding.dynamicPayload).map(([key, value]) => <div key={key} className="bg-white p-3"><dt className="text-xs font-bold text-slate-400">{key.replace(/_/g, ' ')}</dt><dd className="mt-1 text-justify text-xs font-semibold text-slate-800">{String(value ?? '')}</dd></div>)}</dl></section>}
+            {finding.dynamicPayload && Object.keys(finding.dynamicPayload).length > 0 && <section className="overflow-hidden rounded-xl border border-rule" aria-label="Dữ liệu báo cáo"><h3 className="bg-slate-50 px-3 py-2 text-xs font-black text-slate-800">Dữ liệu báo cáo</h3><dl className={`grid gap-px bg-slate-200 ${finding.presentationMode === 'EXCEL_GRID' ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>{Object.entries(finding.dynamicPayload).map(([key, value]) => <div key={key} className="bg-white p-3"><dt className="text-xs font-bold text-slate-500">{key.replace(/_/g, ' ')}</dt><dd className="mt-1 text-justify text-xs font-semibold text-slate-800">{String(value ?? '')}</dd></div>)}</dl></section>}
 
             {canSubmit && <ActionPanel title="Chi nhánh khắc phục">
               <textarea value={resolutionNotes} onChange={event => setResolutionNotes(event.target.value)} rows={4} placeholder="Nêu rõ nội dung đã khắc phục, tài liệu và ngày hoàn thành..." className="w-full rounded-xl border border-slate-300 p-3 text-xs focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/15" />
@@ -628,7 +628,7 @@ const HistoryEntry: React.FC<{ event: NonNullable<Finding['history']>[number] }>
   {event.notes && <span className="mt-1 block text-justify text-slate-600">{event.notes}</span>}
 </li>;
 
-const Detail: React.FC<{ label: string; value: string }> = ({ label, value }) => <div className="rounded-xl border border-slate-100 bg-slate-50 p-2.5"><span className="block text-xs font-bold text-slate-400">{label}</span><span className="mt-1 block font-semibold text-slate-700">{value}</span></div>;
+const Detail: React.FC<{ label: string; value: string }> = ({ label, value }) => <div className="rounded-xl border border-slate-100 bg-slate-50 p-2.5"><span className="block text-xs font-bold text-slate-500">{label}</span><span className="mt-1 block font-semibold text-slate-700">{value}</span></div>;
 /**
  * Hồ sơ đi tiếp theo tuyến người nộp đã chọn lúc nộp, nên người duyệt không chọn lại người nhận:
  * duyệt xong là hồ sơ tự lên bước kế tiếp, tới đúng người đã được ghim ở bước đó.
@@ -713,7 +713,7 @@ const SubItemReview: React.FC<SubItemReviewProps> = ({
 
 const WatchOption: React.FC<{ label: string; value: string; active: boolean; onClick: () => void }> = ({ label, value, active, onClick }) => <button type="button" role="menuitemcheckbox" aria-checked={active} onClick={onClick} className="flex min-h-12 w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-brand-50">
   <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border ${active ? 'border-brand-500 bg-brand-500 text-white' : 'border-slate-300 text-transparent'}`}><CheckCircle2 className="h-3.5 w-3.5" /></span>
-  <span className="min-w-0"><span className="block text-xs font-black text-slate-400">{active ? `Đang theo dõi ${label}` : `Theo dõi ${label}`}</span><span className="block truncate text-xs font-bold text-slate-800">{value}</span></span>
+  <span className="min-w-0"><span className="block text-xs font-black text-slate-500">{active ? `Đang theo dõi ${label}` : `Theo dõi ${label}`}</span><span className="block truncate text-xs font-bold text-slate-800">{value}</span></span>
 </button>;
 
 const EvidenceIcon: React.FC<{ evidence: EvidenceObject }> = ({ evidence }) => {

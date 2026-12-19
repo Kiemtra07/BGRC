@@ -121,7 +121,7 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
           className={`flex min-h-10 min-w-0 flex-1 items-center gap-2 rounded-l-lg px-2.5 text-left text-xs font-semibold outline-none ${value ? 'text-slate-800' : 'text-slate-500'}`}
         >
           <span className="min-w-0 flex-1 truncate">{selected?.label ?? emptyLabel}</span>
-          {!value && <ChevronDown className={`h-3.5 w-3.5 shrink-0 text-slate-400 transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden />}
+          {!value && <ChevronDown className={`h-3.5 w-3.5 shrink-0 text-slate-500 transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden />}
         </button>
         {/* Xoá nhanh ngay tại chỗ: bỏ một điều kiện không nên bắt người dùng mở danh sách ra rồi
             đi tìm dòng "tất cả" nằm lẫn giữa các lựa chọn thật. */}
@@ -130,7 +130,7 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
             type="button"
             aria-label={`Bỏ chọn ${ariaLabel}`}
             onClick={() => onChange('')}
-            className="mr-2 grid h-5 w-5 shrink-0 place-items-center rounded text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700"
+            className="mr-2 grid h-5 w-5 shrink-0 place-items-center rounded text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-700"
           >
             <X className="h-3 w-3" />
           </button>
@@ -141,7 +141,7 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
         <div className="absolute left-0 right-0 top-[calc(100%+4px)] z-40 overflow-hidden rounded-xl border border-rule bg-white shadow-raised">
           {showSearch && (
             <div className="relative border-b border-rule">
-              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" aria-hidden />
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" aria-hidden />
               <input
                 ref={searchRef}
                 // Ô lọc trong dropdown không phải là dữ liệu người dùng nhập để lưu, nên không được
@@ -170,7 +170,7 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
                   >
                     <span className="min-w-0 flex-1">
                       <span className={`block truncate ${isSelected ? 'font-bold text-brand-700' : option.value ? 'font-semibold text-slate-700' : 'font-semibold text-slate-500'}`}>{option.label}</span>
-                      {option.detail && <span className="block truncate text-xs text-slate-400">{option.detail}</span>}
+                      {option.detail && <span className="block truncate text-xs text-slate-500">{option.detail}</span>}
                     </span>
                     {isSelected && <Check className="h-3.5 w-3.5 shrink-0 text-brand-600" aria-hidden />}
                   </button>

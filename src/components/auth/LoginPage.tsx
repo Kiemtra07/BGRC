@@ -286,21 +286,21 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin, onForgotPassword 
                 <LogIn className="h-4 w-4 text-brand-600" />Đăng nhập với Google
               </button>}
 
-              {googleLoginEnabled && <div className="flex items-center gap-3 text-xs font-semibold text-slate-400"><span className="h-px flex-1 bg-slate-200" />Hoặc email và mật khẩu<span className="h-px flex-1 bg-slate-200" /></div>}
+              {googleLoginEnabled && <div className="flex items-center gap-3 text-xs font-semibold text-slate-500"><span className="h-px flex-1 bg-slate-200" />Hoặc email và mật khẩu<span className="h-px flex-1 bg-slate-200" /></div>}
 
               <label className="block text-sm font-bold text-slate-800">
-                <span className="mb-1.5 flex items-center justify-between gap-3 sm:mb-2">Email đăng nhập <span className="text-xs font-semibold uppercase tracking-[0.12em] text-slate-400">Bắt buộc</span></span>
+                <span className="mb-1.5 flex items-center justify-between gap-3 sm:mb-2">Email đăng nhập <span className="text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">Bắt buộc</span></span>
                 <span className="login-field group flex min-h-12 items-center gap-3 rounded-2xl border border-slate-200 bg-white px-4 sm:min-h-14 transition-colors focus-within:border-brand-500/70 focus-within:ring-0">
-                  <UserRound className="h-4 w-4 shrink-0 text-slate-400 transition-colors group-focus-within:text-brand-600" />
-                  <input type="text" inputMode="email" autoCapitalize="none" spellCheck={false} autoComplete="username" value={username} onChange={event => setUsername(event.target.value)} className="min-w-0 flex-1 bg-transparent text-[0.9375rem] font-medium text-slate-900 outline-none placeholder:text-slate-400 focus-visible:outline-none" placeholder="Nhập email doanh nghiệp" autoFocus />
+                  <UserRound className="h-4 w-4 shrink-0 text-slate-500 transition-colors group-focus-within:text-brand-600" />
+                  <input type="text" inputMode="email" autoCapitalize="none" spellCheck={false} autoComplete="username" value={username} onChange={event => setUsername(event.target.value)} className="min-w-0 flex-1 bg-transparent text-[0.9375rem] font-medium text-slate-900 outline-none placeholder:text-slate-500 focus-visible:outline-none" placeholder="Nhập email doanh nghiệp" autoFocus />
                 </span>
               </label>
 
               <label className="block text-sm font-bold text-slate-800">
-                <span className="mb-1.5 flex items-center justify-between gap-3 sm:mb-2">Mật khẩu <span className="text-xs font-semibold uppercase tracking-[0.12em] text-slate-400">Bắt buộc</span></span>
+                <span className="mb-1.5 flex items-center justify-between gap-3 sm:mb-2">Mật khẩu <span className="text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">Bắt buộc</span></span>
                 <span className="login-field group flex min-h-12 items-center gap-3 rounded-2xl border border-slate-200 bg-white px-4 sm:min-h-14 transition-colors focus-within:border-brand-500/70 focus-within:ring-0">
-                  <LockKeyhole className="h-4 w-4 shrink-0 text-slate-400 transition-colors group-focus-within:text-brand-600" />
-                  <input type={showPassword ? 'text' : 'password'} autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)} className="min-w-0 flex-1 bg-transparent text-[0.9375rem] font-medium text-slate-900 outline-none placeholder:text-slate-400 focus-visible:outline-none" placeholder="Nhập mật khẩu" />
+                  <LockKeyhole className="h-4 w-4 shrink-0 text-slate-500 transition-colors group-focus-within:text-brand-600" />
+                  <input type={showPassword ? 'text' : 'password'} autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)} className="min-w-0 flex-1 bg-transparent text-[0.9375rem] font-medium text-slate-900 outline-none placeholder:text-slate-500 focus-visible:outline-none" placeholder="Nhập mật khẩu" />
                   <button type="button" aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'} aria-pressed={showPassword} onClick={() => setShowPassword(value => !value)} className="grid h-10 w-10 shrink-0 place-items-center rounded-xl text-slate-500 transition-colors hover:bg-slate-100 hover:text-brand-600">
                     {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                   </button>

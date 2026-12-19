@@ -210,7 +210,7 @@ export const ReportCatalogManager: React.FC = () => {
           </div>}
           <label className="relative block min-w-0 flex-1 sm:max-w-xs">
             <span className="sr-only">Tìm trường hoặc chỉ số</span>
-            <Search className="pointer-events-none absolute left-3.5 top-3 h-4 w-4 text-slate-400" />
+            <Search className="pointer-events-none absolute left-3.5 top-3 h-4 w-4 text-slate-500" />
             <input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Tìm theo tên hiển thị..." className="min-h-10 w-full rounded-xl border border-rule bg-white pl-10 pr-4 text-xs font-medium outline-none focus:border-brand-500" />
           </label>
           {view !== 'ROLES' && <select aria-label="Lọc theo trạng thái hiển thị" value={activeFilter} onChange={event => setActiveFilter(event.target.value)} className="min-h-9 rounded-lg border border-rule bg-white px-2.5 text-xs font-semibold text-slate-700 outline-none focus:border-brand-500">
@@ -316,7 +316,7 @@ const CatalogTable: React.FC<{
               <tr key={row.key} className={`transition-colors hover:bg-brand-50/50 ${row.isActive ? '' : 'opacity-60'}`}>
                 <td className="px-4 py-2.5">
                   <div className="font-bold text-slate-900">{row.label}</div>
-                  <div className="font-mono text-xs text-slate-400">{row.key}</div>
+                  <div className="font-mono text-xs text-slate-500">{row.key}</div>
                 </td>
                 {row.flags.map(([name, value]) => (
                   <td key={name} className="px-3 py-2.5 text-center">
