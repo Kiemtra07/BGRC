@@ -58,7 +58,15 @@ export async function backfillFindingRecords(options: {
   }
 
   const state = await options.source.load({ findings: [], evidences: [] });
-  const findings = Array.isArray(state.findings) ? state.findings : [];
+  // Snapshot không còn mảng `findings` nghĩa là hồ sơ đang nằm ở bảng (`FINDINGS_STORAGE=records`). Đồng bộ từ một
+  // danh sách rỗng sẽ xóa sạch bảng, tức xóa toàn bộ hồ sơ, nên dừng hẳn thay vì coi đó là "không có hồ sơ".
+  if (!Array.isArray(state.findings)) {
+    throw new Error(
+      'FINDING_RECORDS_BACKFILL_RECORDS_MODE — snapshot không mang findings: hồ sơ đang nằm ở bảng finding_records '
+      + '(FINDINGS_STORAGE=records). Backfill từ snapshot sẽ xóa bảng nên bị từ chối.',
+    );
+  }
+  const findings = state.findings;
   const evidences = Array.isArray(state.evidences) ? state.evidences : [];
   const sourceRevision = options.source.currentVersion();
   if (!sourceRevision) throw new Error('FINDING_RECORDS_BACKFILL_SOURCE_REVISION_MISSING');

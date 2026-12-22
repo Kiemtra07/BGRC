@@ -1,0 +1,15 @@
+{
+  "_ghi_chu": "Ngân sách gzip tính bằng byte. initial, total và từng tệp lớn đặt ở mức hiện tại cộng 10% rồi làm tròn lên bội của 1024; tệp không được kê tên dùng mức chunk (40 KB). Đổi số ở đây cùng commit gây ra mức tăng và ghi lý do.",
+  "initial": 395264,
+  "total": 727040,
+  "chunk": 40960,
+  "chunks": {
+    "pdf-viewer-vendor.js": 157696,
+    "vendor.js": 128000,
+    "react-vendor.js": 111616,
+    "index.js": 92160,
+    "AdminPortal.js": 75776,
+    "charts-vendor.js": 66560,
+    "vendor.css": 24576
+  }
+}

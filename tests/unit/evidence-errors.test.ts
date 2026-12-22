@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { EvidenceLoadError, describeEvidenceFailure, evidenceNetworkFailure } from '../../src/lib/evidence-errors';
+import { readServerSource } from './server-source';
 
 describe('lý do không xem được bằng chứng', () => {
   it('kho tệp chưa kết nối nói rõ là việc của quản trị viên', () => {
@@ -54,8 +55,8 @@ describe('lý do không xem được bằng chứng', () => {
   });
 
   it('các mã lỗi giao diện đang đọc vẫn còn ở máy chủ', () => {
-    const server = ['server/src/app.ts', 'server/src/adapters/google-drive.ts', 'server/src/adapters/apps-script-drive.ts']
-      .map(file => readFileSync(file, 'utf8')).join('\n');
+    const server = [readServerSource(), ...['server/src/adapters/google-drive.ts', 'server/src/adapters/apps-script-drive.ts']
+      .map(file => readFileSync(file, 'utf8'))].join('\n');
     const codes = ['GOOGLE_DRIVE_ADAPTER_NOT_READY', 'EVIDENCE_STORAGE_MODE_INVALID', 'EVIDENCE_NOT_FOUND', 'EVIDENCE_CONTENT_NOT_FOUND', 'EVIDENCE_CHECKSUM_MISMATCH', 'EVIDENCE_SIGNATURE_INVALID'];
     for (const code of codes) expect(server, `Máy chủ không còn mã ${code}, giao diện sẽ rơi về câu chung`).toContain(`'${code}'`);
   });

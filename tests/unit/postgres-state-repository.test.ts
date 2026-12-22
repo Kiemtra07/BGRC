@@ -148,6 +148,28 @@ describe('PostgresStateRepository', () => {
     expect(finalizer).toBeLessThan(commit);
   });
 
+  it('hands the saved state to the finalizer so a projection is written from what was committed', async () => {
+    const client = new FakePostgresClient({ label: 'Bản mới nhất', values: [1] }, 4);
+    const repository = new PostgresStateRepository<TestState>({ pool: new FakePostgresPool(client) });
+    let seen: TestState | undefined;
+    let versionSeen: string | undefined;
+
+    const saved = await repository.updateWithWorkflowEvents(
+      { label: 'Bản cũ', values: [] },
+      latest => { latest.values.push(2); },
+      [],
+      async (_transactionClient, state) => {
+        seen = state;
+        versionSeen = repository.currentVersion();
+      },
+    );
+
+    expect(seen).toEqual({ label: 'Bản mới nhất', values: [1, 2] });
+    expect(seen).toBe(saved);
+    // Bản chiếu phải mang đúng số phiên bản vừa ghi, không phải số của lần đọc trước.
+    expect(versionSeen).toBe('5');
+  });
+
   it('commits an outbox delivery in the same transaction as the updated snapshot', async () => {
     const client = new FakePostgresClient({ label: 'SLA trước khi đánh giá', values: [1] }, 4);
     const repository = new PostgresStateRepository<TestState>({ pool: new FakePostgresPool(client) });

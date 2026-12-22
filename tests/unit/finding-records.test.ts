@@ -245,6 +245,113 @@ describe('đồng bộ bảng chiếu hồ sơ', () => {
     expect(client.queries.some(q => /SELECT finding_id, content_hash/i.test(q.sql))).toBe(true);
   });
 
+  describe('ghi trong giao dịch của người gọi (syncWithin)', () => {
+    it('dùng đúng client được đưa vào, không mở hay đóng giao dịch, không trả client về pool', async () => {
+      const own = new FakeClient([]);
+      const poolClient = new FakeClient([]);
+      const records = new PostgresFindingRecords({ pool: new FakePool(poolClient) as never });
+
+      const result = await records.syncWithin(own as never, [finding({ id: 'a' }), finding({ id: 'b' })], noEvidence, '5');
+
+      expect(result).toEqual({ upserted: 2, deleted: 0 });
+      expect(own.queries.filter(q => /INSERT INTO finding_records/i.test(q.sql))).toHaveLength(1);
+      expect(own.queries.some(q => /^(BEGIN|COMMIT|ROLLBACK)/i.test(q.sql))).toBe(false);
+      expect(own.released).toBe(false);
+      expect(poolClient.queries).toHaveLength(0);
+    });
+
+    it('luôn đọc vân tay từ database, không tin bộ nhớ đệm của lượt ghi ngoài giao dịch', async () => {
+      const own = new FakeClient([]);
+      const records = new PostgresFindingRecords({ pool: new FakePool(new FakeClient([])) as never });
+      const items = [finding({ id: 'a' })];
+      await records.sync(items, noEvidence, '1');
+      own.queries.length = 0;
+
+      const result = await records.syncWithin(own as never, items, noEvidence, '2');
+
+      // Giao dịch này chưa chắc COMMIT, và cache chỉ phản ánh những gì đã COMMIT.
+      expect(own.queries.some(q => /SELECT finding_id, content_hash/i.test(q.sql))).toBe(true);
+      expect(result).toEqual({ upserted: 1, deleted: 0 });
+    });
+
+    it('không để lại cache sau khi chạy, vì giao dịch của người gọi có thể bị ROLLBACK', async () => {
+      const own = new FakeClient([]);
+      const outside = new FakeClient([]);
+      const records = new PostgresFindingRecords({ pool: new FakePool(outside) as never });
+      const items = [finding({ id: 'a' })];
+
+      await records.syncWithin(own as never, items, noEvidence, '1');
+      await records.sync(items, noEvidence, '2');
+
+      // Nếu syncWithin để lại cache, lượt này bỏ qua dòng 'a' dù giao dịch kia chưa từng COMMIT.
+      expect(outside.queries.some(q => /SELECT finding_id, content_hash/i.test(q.sql))).toBe(true);
+      expect(outside.queries.filter(q => /INSERT INTO finding_records/i.test(q.sql))).toHaveLength(1);
+    });
+
+    it('để lỗi nổi lên cho người gọi thay vì nuốt, để cả lệnh bị hủy cùng snapshot', async () => {
+      class FailingClient extends FakeClient {
+        public override async query(sql: string, params: unknown[] = []): Promise<QueryResult> {
+          if (/INSERT INTO finding_records/i.test(sql)) throw new Error('mất kết nối');
+          return super.query(sql, params);
+        }
+      }
+      const records = new PostgresFindingRecords({ pool: new FakePool(new FakeClient([])) as never });
+      await expect(records.syncWithin(new FailingClient([]) as never, [finding({ id: 'a' })], noEvidence, '1'))
+        .rejects.toThrow('mất kết nối');
+    });
+
+    it('xóa dòng đã biến mất bằng cùng điều kiện chống ghi đè dòng mới hơn', async () => {
+      const own = new FakeClient([{ finding_id: 'gone', content_hash: 'h' }]);
+      const records = new PostgresFindingRecords({ pool: new FakePool(new FakeClient([])) as never });
+
+      const result = await records.syncWithin(own as never, [], noEvidence, '9');
+
+      expect(result).toEqual({ upserted: 0, deleted: 1 });
+      const deletion = own.queries.find(q => /DELETE FROM finding_records/i.test(q.sql));
+      expect(deletion?.sql).toContain('source_revision <= $2::bigint');
+      expect(deletion?.params).toEqual([['gone'], '9']);
+    });
+  });
+
+  describe('vân tay không phụ thuộc thứ tự khóa', () => {
+    // JSONB sắp khóa theo độ dài rồi theo chữ cái, nên cùng một hồ sơ đọc từ database có thứ tự khóa khác với bản trong bộ nhớ.
+    const reverseKeys = (value: unknown): unknown => {
+      if (Array.isArray(value)) return value.map(reverseKeys);
+      if (value && typeof value === 'object') {
+        return Object.fromEntries(Object.entries(value as Record<string, unknown>).reverse().map(([key, inner]) => [key, reverseKeys(inner)]));
+      }
+      return value;
+    };
+    const rich = finding({
+      id: 'rich',
+      evidences: [{ id: 'e1', fileName: 'a.pdf', status: 'AVAILABLE' }, { id: 'e2', fileName: 'b.pdf', status: 'AVAILABLE' }] as Finding['evidences'],
+      subItems: [{ id: 's1', title: 'Mục 1', status: 'PENDING' }] as Finding['subItems'],
+    });
+
+    it('cùng nội dung, khóa đảo thứ tự ở mọi cấp, thì cùng vân tay', () => {
+      const reordered = reverseKeys(rich) as Finding;
+      expect(Object.keys(reordered)).not.toEqual(Object.keys(rich));
+      expect(findingContentHash(reordered, 2)).toBe(findingContentHash(rich, 2));
+    });
+
+    it('đổi thứ tự phần tử mảng vẫn là đổi nội dung', () => {
+      const swapped = { ...rich, evidences: [...(rich.evidences ?? [])].reverse() } as Finding;
+      expect(findingContentHash(swapped, 2)).not.toBe(findingContentHash(rich, 2));
+    });
+
+    it('đổi một giá trị lồng sâu làm đổi vân tay', () => {
+      const edited = { ...rich, subItems: [{ ...(rich.subItems?.[0] ?? {}), status: 'DONE' }] } as Finding;
+      expect(findingContentHash(edited, 2)).not.toBe(findingContentHash(rich, 2));
+    });
+
+    it('khóa mang giá trị undefined giống như không có khóa, như JSON.stringify vẫn làm', () => {
+      const withUndefined = { ...rich, businessLine: undefined } as Finding;
+      const without = { ...rich } as Finding;
+      delete (without as { businessLine?: unknown }).businessLine;
+      expect(findingContentHash(withUndefined, 0)).toBe(findingContentHash(without, 0));
+    });
+  });
+
   it('vân tay đổi theo nội dung hồ sơ và theo số minh chứng', () => {
     const base = finding();
     expect(findingContentHash(base, 0)).toBe(findingContentHash(finding(), 0));

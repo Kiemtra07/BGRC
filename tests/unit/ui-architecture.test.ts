@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { readServerSource } from './server-source';
 
 const root = process.cwd();
 const read = (relativePath: string) => fs.readFileSync(path.join(root, relativePath), 'utf8');
@@ -114,7 +115,7 @@ describe('UI and business terminology architecture', () => {
   it('opens the configuration shell without waiting for the admin catalog request', () => {
     const appSource = readAppShell();
     const apiSource = read('src/services/api.ts');
-    const serverSource = read('server/src/app.ts');
+    const serverSource = readServerSource();
 
     expect(appSource).toContain('api.getAdminBootstrap()');
     expect(appSource).not.toContain('&& adminCatalogLoaded && <AdminPortal');
@@ -138,7 +139,7 @@ describe('UI and business terminology architecture', () => {
     const appSource = readAppShell();
     const portal = read('src/components/admin/AdminPortal.tsx');
     const permissions = read('src/components/admin/ButtonPermissionMatrix.tsx');
-    const serverSource = read('server/src/app.ts');
+    const serverSource = readServerSource();
 
     expect(appSource).toContain('canConfigureCatalog');
     expect(appSource).toContain('label="Cấu hình"');
@@ -260,7 +261,7 @@ describe('UI and business terminology architecture', () => {
   it('guards workflow commands with durable idempotency and evidence-aware controls', () => {
     const apiSource = read('src/services/api.ts');
     const detailSource = read('src/components/portal/FindingDetailPage.tsx');
-    const serverSource = read('server/src/app.ts');
+    const serverSource = readServerSource();
     expect(apiSource).toContain('pendingCommandKeys');
     expect(apiSource).toContain('Idempotency-Key');
     expect(apiSource).toContain('crypto.randomUUID');
@@ -339,7 +340,7 @@ describe('UI and business terminology architecture', () => {
   });
 
   it('uses collision-safe server identifiers and derives evidence folders from record dates', () => {
-    const serverSource = read('server/src/app.ts');
+    const serverSource = readServerSource();
     expect(serverSource).not.toMatch(/id: `(?:org|user|chan|find|evt|evi)-\$\{Date\.now\(\)\}`/);
     expect(serverSource).not.toContain('year: 2026');
     expect(serverSource).toContain('crypto.randomUUID()');

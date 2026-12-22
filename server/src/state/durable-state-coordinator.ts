@@ -9,6 +9,15 @@ export class DurableStateCoordinator<T> {
     return structuredClone(this.lastDurableState);
   }
 
+  /**
+   * Mượn điểm kiểm tra để đọc, không sao chép. Người mượn không được sửa nó. Điểm kiểm tra chỉ bị thay
+   * cả đối tượng (khi lưu xong hoặc nạp lại), không bao giờ sửa tại chỗ, nên đối tượng đã mượn vẫn là
+   * trạng thái tại lúc mượn. Cần bản riêng để sửa thì dùng `snapshot()`.
+   */
+  public peek(): T {
+    return this.lastDurableState;
+  }
+
   public hydrate(state: T): void {
     this.lastDurableState = structuredClone(state);
   }
