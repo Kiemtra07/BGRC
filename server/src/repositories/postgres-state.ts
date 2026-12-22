@@ -28,8 +28,10 @@ export interface PostgresStateRepositoryOptions {
   snapshotId?: string;
 }
 
-type StateTransform<T> = (latest: T) => T | void | Promise<T | void>;
-type TransactionFinalizer = (client: PostgresClientLike) => void | Promise<void>;
+/** `client` là giao dịch đang giữ khóa ghi: transform được phép đọc bảng khác trên đó (ví dụ `finding_records`). */
+type StateTransform<T> = (latest: T, client: PostgresClientLike) => T | void | Promise<T | void>;
+/** Chạy trong giao dịch, sau khi snapshot đã ghi. `state` là bản vừa ghi (đã gộp), `currentVersion()` đã là phiên bản mới. */
+type TransactionFinalizer<T> = (client: PostgresClientLike, state: T) => void | Promise<void>;
 
 export class PostgresStateRepository<T> {
   private readonly pool: PostgresPoolLike;
@@ -68,7 +70,7 @@ export class PostgresStateRepository<T> {
     return this.withTransaction(async client => {
       const row = await this.loadRow(client);
       this.observedVersion = readVersion(row);
-      return structuredClone(row?.payload as T | undefined ?? fallback);
+      return ownedPayload(row, fallback);
     });
   }
 
@@ -101,7 +103,7 @@ export class PostgresStateRepository<T> {
       const version = readVersion(row);
       if (version !== undefined && version === this.observedVersion) return undefined;
       this.observedVersion = version;
-      return structuredClone(row.payload as T);
+      return row.payload as T;
     });
   }
 
@@ -141,18 +143,20 @@ export class PostgresStateRepository<T> {
     fallback: T,
     transform: StateTransform<T>,
     events: readonly WorkflowEvent[],
-    finalize?: TransactionFinalizer,
+    finalize?: TransactionFinalizer<T>,
   ): Promise<T> {
     return this.withTransaction(async client => {
       await this.acquireWriteLock(client);
       const row = await this.loadRow(client);
-      const latest = structuredClone(row?.payload as T | undefined ?? fallback);
-      const transformed = await transform(latest);
+      // Payload do `pg` dựng mới cho riêng câu truy vấn này, không ai khác giữ; chỉ `fallback` của người gọi mới cần sao chép.
+      const latest = ownedPayload(row, fallback);
+      const transformed = await transform(latest, client);
       const next = transformed ?? latest;
       await this.saveRow(client, next);
       await insertWorkflowEvents(client, events);
-      await finalize?.(client);
-      return structuredClone(next);
+      await finalize?.(client, next);
+      // `next` chỉ nằm trong giao dịch này (`saveRow` đã tuần tự hóa xong), nên trả thẳng mà không sao chép.
+      return next;
     });
   }
 
@@ -196,6 +200,16 @@ export class PostgresStateRepository<T> {
     // kế tiếp trên cùng instance không phải tải lại nguyên payload chỉ vì chính mình vừa ghi.
     this.observedVersion = readVersion(result.rows[0]);
   }
+}
+
+/**
+ * Payload của một hàng vừa đọc, dùng được như bản riêng của người gọi. `pg` giải mã JSONB thành đối
+ * tượng mới cho mỗi câu truy vấn nên không cần sao chép; chỉ khi chưa có hàng thì mới trả bản sao
+ * của `fallback`, vì đó là đối tượng của người gọi.
+ */
+function ownedPayload<T>(row: Record<string, unknown> | undefined, fallback: T): T {
+  const stored = row?.payload as T | undefined | null;
+  return stored === undefined || stored === null ? structuredClone(fallback) : stored;
 }
 
 /**

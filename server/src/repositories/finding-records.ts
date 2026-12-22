@@ -63,12 +63,40 @@ export function decodeFindingListCursor(value: string): FindingListCursor {
 }
 
 /**
+ * JSON với khóa đối tượng được sắp theo thứ tự cố định ở mọi cấp. Mảng giữ nguyên thứ tự phần tử.
+ * Quy tắc bỏ qua `undefined`, hàm và symbol giống `JSON.stringify`, nên hai bản có cùng nội dung JSON
+ * luôn cho cùng một chuỗi, bất kể khóa được dựng theo thứ tự nào.
+ */
+function canonicalJson(value: unknown): string {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value) ?? 'null';
+  const withToJson = value as { toJSON?: () => unknown };
+  if (typeof withToJson.toJSON === 'function') return canonicalJson(withToJson.toJSON());
+  if (Array.isArray(value)) {
+    return `[${value.map(item => (item === undefined || typeof item === 'function' || typeof item === 'symbol' ? 'null' : canonicalJson(item))).join(',')}]`;
+  }
+  const record = value as Record<string, unknown>;
+  const parts: string[] = [];
+  for (const key of Object.keys(record).sort()) {
+    const inner = record[key];
+    if (inner === undefined || typeof inner === 'function' || typeof inner === 'symbol') continue;
+    parts.push(`${JSON.stringify(key)}:${canonicalJson(inner)}`);
+  }
+  return `{${parts.join(',')}}`;
+}
+
+/**
  * Vân tay nội dung của một hồ sơ. `evidenceCount` nằm trong vân tay vì nó là cột phẳng của bảng:
  * thêm hay thu hồi một minh chứng phải làm dòng đó được ghi lại, dù bản thân hồ sơ không đổi.
+ *
+ * Băm JSON chuẩn tắc chứ không phải `JSON.stringify` thẳng: JSONB sắp khóa theo độ dài rồi theo chữ cái,
+ * nên cùng một hồ sơ đọc từ database có thứ tự khóa khác bản trong bộ nhớ. Vân tay phụ thuộc thứ tự khóa
+ * thì hồ sơ nào vừa được ghi cũng bị coi là lệch khi đọc lại, và `assertCoverage` từ chối khởi động.
+ * Đổi cách băm làm mọi vân tay đã lưu khác đi, nên sau lần triển khai này cần chạy lại
+ * `npm run db:backfill:finding-records` trước khi bật hoặc giữ `FINDINGS_READ_PATH=sql`.
  */
 export function findingContentHash(finding: Finding, evidenceCount: number): string {
   return crypto.createHash('sha256')
-    .update(JSON.stringify(finding))
+    .update(canonicalJson(finding))
     .update(`|evidence:${evidenceCount}`)
     .digest('hex');
 }
@@ -135,6 +163,23 @@ const COLUMN_CASTS: Record<string, string> = {
 /** Ghi theo lô để một lần nhập lớn không dựng ra câu lệnh vượt giới hạn tham số của Postgres. */
 const UPSERT_BATCH_SIZE = 200;
 
+/** Một dòng `finding_records` đã đọc lên: hồ sơ nguyên vẹn, số minh chứng khả dụng và revision snapshot lúc ghi. */
+export interface FindingRecordRow {
+  finding: Finding;
+  evidenceCount: number;
+  sourceRevision: string;
+}
+
+function toFindingRecordRow(row: Record<string, unknown>): FindingRecordRow {
+  return {
+    finding: row.payload as Finding,
+    evidenceCount: Number(row.evidence_count ?? 0),
+    sourceRevision: String(row.source_revision),
+  };
+}
+
+const ROW_ORDER = 'ORDER BY created_at DESC, finding_id DESC';
+
 export class PostgresFindingRecords {
   private readonly pool: PostgresPoolLike;
   /**
@@ -155,36 +200,65 @@ export class PostgresFindingRecords {
   ): Promise<FindingRecordsSyncResult> {
     return withBackendTransaction(this.pool, async client => {
       const known = this.knownHashes ?? await this.loadHashes(client);
-
-      const changed: Finding[] = [];
-      const nextHashes = new Map<string, string>();
-      for (const finding of findings) {
-        const evidenceCount = evidenceCountById.get(finding.id) ?? 0;
-        const hash = findingContentHash(finding, evidenceCount);
-        nextHashes.set(finding.id, hash);
-        if (known.get(finding.id) !== hash) changed.push(finding);
-      }
-      const removed = [...known.keys()].filter(id => !nextHashes.has(id));
-
-      for (let start = 0; start < changed.length; start += UPSERT_BATCH_SIZE) {
-        await this.upsertBatch(client, changed.slice(start, start + UPSERT_BATCH_SIZE), evidenceCountById, nextHashes, sourceRevision);
-      }
-      if (removed.length > 0) {
-        await client.query(
-          'DELETE FROM finding_records WHERE finding_id = ANY($1::text[]) AND source_revision <= $2::bigint',
-          [removed, sourceRevision],
-        );
-      }
+      const { result, nextHashes } = await this.applyDiff(client, known, findings, evidenceCountById, sourceRevision);
 
       // Chỉ tin vào bộ nhớ đệm sau khi transaction đã ghi xong. Gán sớm hơn thì một lần COMMIT hỏng
       // sẽ để lại cache nói rằng dòng đã ghi, và lượt đồng bộ sau bỏ qua đúng những dòng chưa ghi.
       this.knownHashes = nextHashes;
-      return { upserted: changed.length, deleted: removed.length };
+      return result;
     }).catch(error => {
       // Lượt sau phải đọc lại vân tay từ database thay vì tin vào bộ nhớ đệm có thể đã lệch.
       this.knownHashes = undefined;
       throw error;
     });
+  }
+
+  /**
+   * Như `sync` nhưng chạy trên giao dịch có sẵn của người gọi, để bản chiếu cùng COMMIT hoặc cùng
+   * ROLLBACK với snapshot (`FINDINGS_WRITE_PATH=dual`). Lỗi ở đây làm hỏng cả lệnh chứ không chỉ ghi
+   * log, nên không có gì lệch nhịp giữa hai nơi.
+   *
+   * Luôn đọc vân tay từ database và không dùng bộ nhớ đệm: giao dịch này chưa chắc COMMIT, và nơi gọi
+   * đang giữ khóa ghi của snapshot nên không ai khác sửa bảng trong lúc so.
+   */
+  public async syncWithin(
+    client: PostgresClientLike,
+    findings: readonly Finding[],
+    evidenceCountById: ReadonlyMap<string, number>,
+    sourceRevision: string,
+  ): Promise<FindingRecordsSyncResult> {
+    this.knownHashes = undefined;
+    const known = await this.loadHashes(client);
+    return (await this.applyDiff(client, known, findings, evidenceCountById, sourceRevision)).result;
+  }
+
+  private async applyDiff(
+    client: PostgresClientLike,
+    known: ReadonlyMap<string, string>,
+    findings: readonly Finding[],
+    evidenceCountById: ReadonlyMap<string, number>,
+    sourceRevision: string,
+  ): Promise<{ result: FindingRecordsSyncResult; nextHashes: Map<string, string> }> {
+    const changed: Finding[] = [];
+    const nextHashes = new Map<string, string>();
+    for (const finding of findings) {
+      const evidenceCount = evidenceCountById.get(finding.id) ?? 0;
+      const hash = findingContentHash(finding, evidenceCount);
+      nextHashes.set(finding.id, hash);
+      if (known.get(finding.id) !== hash) changed.push(finding);
+    }
+    const removed = [...known.keys()].filter(id => !nextHashes.has(id));
+
+    for (let start = 0; start < changed.length; start += UPSERT_BATCH_SIZE) {
+      await this.upsertBatch(client, changed.slice(start, start + UPSERT_BATCH_SIZE), evidenceCountById, nextHashes, sourceRevision);
+    }
+    if (removed.length > 0) {
+      await client.query(
+        'DELETE FROM finding_records WHERE finding_id = ANY($1::text[]) AND source_revision <= $2::bigint',
+        [removed, sourceRevision],
+      );
+    }
+    return { result: { upserted: changed.length, deleted: removed.length }, nextHashes };
   }
 
   private async loadHashes(client: PostgresClientLike): Promise<Map<string, string>> {
@@ -262,6 +336,63 @@ export class PostgresFindingRecords {
         + 'Chạy `npm run db:backfill:finding-records:dry-run`, đối chiếu số lượng, rồi mới backfill.',
       );
     });
+  }
+
+  /**
+   * Toàn bộ dòng, mới nhất trước (cùng thứ tự đường đọc SQL). Đây là cách nạp hồ sơ khi `FINDINGS_STORAGE=records`:
+   * bảng này là nơi lưu hồ sơ, snapshot không còn mang chúng.
+   */
+  public async loadAllWithin(client: PostgresClientLike): Promise<FindingRecordRow[]> {
+    const result = await client.query(`SELECT payload, evidence_count, source_revision FROM finding_records ${ROW_ORDER}`);
+    return result.rows.map(toFindingRecordRow);
+  }
+
+  /** Những dòng ghi sau `revision`, tức do lượt ghi của nơi khác mà bộ nhớ này chưa thấy. */
+  public async loadChangedSinceWithin(client: PostgresClientLike, revision: string): Promise<FindingRecordRow[]> {
+    const result = await client.query(
+      `SELECT payload, evidence_count, source_revision FROM finding_records WHERE source_revision > $1::bigint ${ROW_ORDER}`,
+      [revision],
+    );
+    return result.rows.map(toFindingRecordRow);
+  }
+
+  public async countWithin(client: PostgresClientLike): Promise<number> {
+    const result = await client.query('SELECT count(*)::int AS total FROM finding_records');
+    return Number(result.rows[0]?.total ?? 0);
+  }
+
+  public async loadAll(): Promise<FindingRecordRow[]> {
+    return withBackendTransaction(this.pool, client => this.loadAllWithin(client));
+  }
+
+  /** Dòng đổi sau `revision` cùng tổng số dòng, đọc trong một giao dịch để hai con số cùng một thời điểm. */
+  public async pullChangesSince(revision: string): Promise<{ rows: FindingRecordRow[]; total: number }> {
+    return withBackendTransaction(this.pool, async client => ({
+      rows: await this.loadChangedSinceWithin(client, revision),
+      total: await this.countWithin(client),
+    }));
+  }
+
+  /**
+   * Ghi các hồ sơ đã gộp và xóa các hồ sơ đã bị gỡ, trên giao dịch của người gọi. Người gọi giữ khóa ghi của
+   * snapshot nên không ai khác sửa bảng giữa lúc đọc và lúc ghi; `sourceRevision` là phiên bản snapshot vừa ghi.
+   */
+  public async writeWithin(
+    client: PostgresClientLike,
+    upserts: readonly { finding: Finding; evidenceCount: number }[],
+    deletedIds: readonly string[],
+    sourceRevision: string,
+  ): Promise<FindingRecordsSyncResult> {
+    const evidenceCountById = new Map(upserts.map(item => [item.finding.id, item.evidenceCount]));
+    const hashes = new Map(upserts.map(item => [item.finding.id, findingContentHash(item.finding, item.evidenceCount)]));
+    const findings = upserts.map(item => item.finding);
+    for (let start = 0; start < findings.length; start += UPSERT_BATCH_SIZE) {
+      await this.upsertBatch(client, findings.slice(start, start + UPSERT_BATCH_SIZE), evidenceCountById, hashes, sourceRevision);
+    }
+    if (deletedIds.length > 0) {
+      await client.query('DELETE FROM finding_records WHERE finding_id = ANY($1::text[])', [deletedIds]);
+    }
+    return { upserted: findings.length, deleted: deletedIds.length };
   }
 
   public async list(options: FindingListOptions): Promise<FindingListPage> {

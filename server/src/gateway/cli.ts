@@ -1,13 +1,15 @@
 import 'dotenv/config';
+import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { createGateway } from './gateway';
+import { ProxyConfigStore } from './proxy-config';
 import { ReadCache } from './read-cache';
 import { ProxySetupError, type ProxySettings } from './proxy-settings';
 
 /**
  * Chạy bản local nối thẳng vào bản web: `npm run local:online`.
  * Cần REMOTE_URL (địa chỉ bản web). Giao diện lấy từ thư mục dist, nên dựng trước bằng `npx vite build`.
- * Cấu hình proxy theo bố cục của Firefox, xem docs/BAN_LOCAL_NOI_BAN_WEB.md.
+ * Cấu hình proxy theo bố cục của Firefox, sửa được trên trang /_gateway/settings, xem docs/BAN_LOCAL_NOI_BAN_WEB.md.
  */
 function fail(message: string): never {
   console.error(`Không khởi động được cổng nội bộ: ${message}`);
@@ -25,7 +27,7 @@ function flag(name: string): boolean | undefined {
 }
 
 const remoteUrl = env('REMOTE_URL');
-if (!remoteUrl) fail('thiếu REMOTE_URL. Đặt địa chỉ bản web, ví dụ REMOTE_URL=https://ten-mien.vercel.app trong .env.');
+if (!remoteUrl) fail('thiếu REMOTE_URL. Đặt địa chỉ bản web, ví dụ REMOTE_URL=https://ten-mien.vercel.app, trong .env (chạy từ mã nguồn) hoặc cau-hinh.env (bản portable).');
 
 const modes = ['none', 'auto', 'system', 'manual', 'pac'] as const;
 const modeText = (env('GATEWAY_PROXY_MODE') ?? 'system').toLowerCase();
@@ -57,27 +59,39 @@ try {
   const cacheOff = ['off', '0', 'false'].includes((env('GATEWAY_CACHE') ?? 'on').toLowerCase());
   const cache = cacheOff ? undefined : new ReadCache({ dir: env('GATEWAY_CACHE_DIR') ?? path.join(process.cwd(), 'data', 'gateway-cache') });
   void cache?.sweep().catch(() => undefined);
-  gateway = createGateway({ remoteUrl, staticDir: process.env.GATEWAY_STATIC_DIR ?? 'dist', proxy, cache });
+  // Cấu hình lưu từ trang cài đặt được ưu tiên hơn biến môi trường.
+  const configStore = new ProxyConfigStore(env('GATEWAY_SETTINGS_FILE') ?? path.join(process.cwd(), 'data', 'gateway-proxy.json'), proxy);
+  gateway = createGateway({ remoteUrl, staticDir: process.env.GATEWAY_STATIC_DIR ?? 'dist', configStore, cache });
 } catch (error) {
   fail(error instanceof Error ? error.message : String(error));
 }
 
-// Địa chỉ proxy sai thì dừng ngay. Tệp PAC chưa tải được thì chỉ cảnh báo, vì mạng có thể chưa sẵn sàng như Firefox vẫn mở.
-let network: string;
+// Proxy chưa dùng được thì vẫn mở cổng, để người dùng sửa trên trang cài đặt.
+let network: string | undefined;
 try {
   network = await gateway.network();
 } catch (error) {
   if (!(error instanceof ProxySetupError)) throw error;
-  if (error.code !== 'PROXY_PAC_FAILED') fail(error.message);
   console.warn(`Cảnh báo: ${error.message}`);
-  network = 'chưa xác định được proxy';
 }
 
 const address = await gateway.start(port).catch((error: NodeJS.ErrnoException) => {
   fail(error.code === 'EADDRINUSE' ? `cổng ${port} đang có chương trình khác dùng. Đặt GATEWAY_PORT khác.` : error.message);
 });
-console.log(`Bản local chạy tại http://localhost:${address.port}`);
-console.log(`Nối tới ${gateway.remote.origin}, ${network}.`);
+const home = `http://localhost:${address.port}`;
+console.log(`Bản local chạy tại ${home}`);
+console.log(network ? `Nối tới ${gateway.remote.origin}, ${network}.` : `Chưa xác định được đường ra mạng tới ${gateway.remote.origin}.`);
+console.log(`Cài đặt proxy: ${home}/_gateway/settings`);
+if (flag('GATEWAY_OPEN')) openInBrowser(network ? home : `${home}/_gateway/settings`);
+
+/** Mở trang bằng trình duyệt mặc định. Địa chỉ chỉ ghép từ số cổng và đường dẫn cố định nên không mang gì từ bên ngoài vào dòng lệnh. */
+function openInBrowser(url: string): void {
+  const [command, args] = process.platform === 'win32' ? ['cmd', ['/c', 'start', '', url]]
+    : [process.platform === 'darwin' ? 'open' : 'xdg-open', [url]];
+  const child = spawn(command, args, { detached: true, stdio: 'ignore' });
+  child.on('error', () => console.warn(`Không tự mở được trình duyệt. Hãy mở ${url}.`));
+  child.unref();
+}
 console.log('Đăng nhập bằng tài khoản của bản web. Nhấn Ctrl+C để tắt.');
 
 const shutdown = () => { void gateway.stop().then(() => process.exit(0)); };

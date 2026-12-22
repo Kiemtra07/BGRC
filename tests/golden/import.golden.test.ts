@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { afterAll, beforeAll, describe, it } from 'vitest';
 import { app } from '../../server/src/app';
 import { ACTORS, send, setupActors, userId, type Actor } from './harness';
@@ -110,7 +111,7 @@ describe('kịch bản vàng nhập hồ sơ hàng loạt', () => {
     const first = await call('INTERNAL_OFFICER', 'POST', `/api/v1/imports/findings/${batchId}/commit`, { maxRows: 1, allowPartial: true }, 'golden-commit-1');
     lines.push(`đợt 1 (1 dòng): ${code(first)} ${first.body.status} đã nhập=${first.body.committedFindingsCount} còn=${first.body.remainingRows}`);
     const firstReplay = await call('INTERNAL_OFFICER', 'POST', `/api/v1/imports/findings/${batchId}/commit`, { maxRows: 1, allowPartial: true }, 'golden-commit-1');
-    lines.push(`đợt 1 gửi lại cùng khóa: ${code(firstReplay)} đã nhập=${firstReplay.body.committedFindingsCount} còn=${firstReplay.body.remainingRows} giống bản đầu=${JSON.stringify(firstReplay.body) === JSON.stringify(first.body)}`);
+    lines.push(`đợt 1 gửi lại cùng khóa: ${code(firstReplay)} đã nhập=${firstReplay.body.committedFindingsCount} còn=${firstReplay.body.remainingRows} giống bản đầu=${isDeepStrictEqual(firstReplay.body, first.body)}`);
     const second = await call('INTERNAL_OFFICER', 'POST', `/api/v1/imports/findings/${batchId}/commit`, { maxRows: 1, allowPartial: true }, 'golden-commit-2');
     lines.push(`đợt 2 (1 dòng): ${code(second)} ${second.body.status} đã nhập=${second.body.committedFindingsCount} còn=${second.body.remainingRows}`);
     const third = await call('INTERNAL_OFFICER', 'POST', `/api/v1/imports/findings/${batchId}/commit`, { maxRows: 1, allowPartial: true }, 'golden-commit-3');

@@ -1,6 +1,8 @@
 import { Pool, PoolClient } from 'pg';
 import dotenv from 'dotenv';
-dotenv.config();
+// Test không đọc `.env`: giá trị cục bộ của người chạy không được lọt vào kết quả test, và kết quả
+// không được phụ thuộc vào mô-đun nào nạp trước. google-drive.ts cũng chặn đúng như vậy.
+if (process.env.NODE_ENV !== 'test') dotenv.config();
 
 const databaseUrl = process.env.DATABASE_URL;
 

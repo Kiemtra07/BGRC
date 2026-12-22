@@ -1,5 +1,6 @@
 node_modules/
 dist/
+dist-portable/
 *.tsbuildinfo
 
 # Local runtime state and uploaded evidence (chứa dữ liệu nghiệp vụ thật)
@@ -11,6 +12,8 @@ data/evidence/
 data/user-drafts.json
 data/user-drafts.json.tmp
 data/gateway-cache/
+data/gateway-proxy.json
+data/gateway-proxy.json.tmp
 
 # Local secrets and generated QA artifacts
 .env
