@@ -1,6 +1,5 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
-import { ChevronDown, KeyRound, LogOut, Network } from 'lucide-react';
-import { GATEWAY_SETTINGS_PATH, behindGateway } from '../../services/gateway';
+import { ChevronDown, KeyRound, LogOut } from 'lucide-react';
 
 interface UserMenuProps {
   fullName: string;
@@ -115,12 +114,7 @@ export const UserMenu: React.FC<UserMenuProps> = ({ fullName, unit, roleText, on
             <button ref={element => { itemRefs.current[0] = element; }} type="button" role="menuitem" onClick={choose(onChangePassword)} className="flex min-h-11 w-full items-center gap-2.5 rounded-lg px-3 text-left text-sm font-semibold text-slate-700 hover:bg-slate-50 focus-visible:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500">
               <KeyRound aria-hidden="true" className="h-4 w-4 text-slate-500" />Đổi mật khẩu
             </button>
-            {behindGateway() && (
-              <button ref={element => { itemRefs.current[1] = element; }} type="button" role="menuitem" onClick={choose(() => window.location.assign(GATEWAY_SETTINGS_PATH))} className="flex min-h-11 w-full items-center gap-2.5 rounded-lg px-3 text-left text-sm font-semibold text-slate-700 hover:bg-slate-50 focus-visible:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500">
-                <Network aria-hidden="true" className="h-4 w-4 text-slate-500" />Cài đặt kết nối
-              </button>
-            )}
-            <button ref={element => { itemRefs.current[2] = element; }} type="button" role="menuitem" onClick={choose(onLogout)} className="flex min-h-11 w-full items-center gap-2.5 rounded-lg px-3 text-left text-sm font-semibold text-slate-700 hover:bg-slate-50 focus-visible:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500">
+            <button ref={element => { itemRefs.current[1] = element; }} type="button" role="menuitem" onClick={choose(onLogout)} className="flex min-h-11 w-full items-center gap-2.5 rounded-lg px-3 text-left text-sm font-semibold text-slate-700 hover:bg-slate-50 focus-visible:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500">
               <LogOut aria-hidden="true" className="h-4 w-4 text-slate-500" />Đăng xuất
             </button>
           </div>

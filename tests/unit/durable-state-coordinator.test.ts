@@ -62,25 +62,6 @@ describe('DurableStateCoordinator', () => {
     expect(durable.snapshot()).toEqual({ nested: { value: 'base' } });
   });
 
-  it('lends its checkpoint for reading without copying it', () => {
-    const durable = new DurableStateCoordinator({ nested: { value: 'base' } });
-
-    // Cùng một đối tượng mỗi lần, và khác bản sao `snapshot()` trả về: người mượn chỉ được đọc.
-    expect(durable.peek()).toBe(durable.peek());
-    expect(durable.peek()).not.toBe(durable.snapshot());
-    expect(durable.peek()).toEqual({ nested: { value: 'base' } });
-  });
-
-  it('keeps lending the checkpoint it saved last, not the object the caller still holds', async () => {
-    const durable = new DurableStateCoordinator({ value: 'old' });
-    const saved = { value: 'new' };
-
-    await durable.persistAsync(async () => saved, () => undefined);
-    saved.value = 'mutated-after-save';
-
-    expect(durable.peek()).toEqual({ value: 'new' });
-  });
-
   it('can replace its checkpoint with a freshly hydrated Postgres snapshot', () => {
     const durable = new DurableStateCoordinator({ version: 1, nested: { value: 'cold-start' } });
     const latest = { version: 2, nested: { value: 'database' } };

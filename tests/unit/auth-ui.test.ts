@@ -1,6 +1,5 @@
 import fs from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { readServerSource } from './server-source';
 
 const read = (path: string) => fs.readFileSync(path, 'utf8');
 
@@ -47,7 +46,7 @@ describe('authentication UI architecture', () => {
   it('uses one authenticated bootstrap request for initial workspace data', () => {
     const appSource = read('src/hooks/useSession.ts');
     const apiSource = read('src/services/api.ts');
-    const serverSource = readServerSource();
+    const serverSource = read('server/src/app.ts');
 
     expect(apiSource).toContain("this.request('/bootstrap')");
     expect(appSource).toContain('api.getBootstrap()');

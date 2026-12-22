@@ -76,20 +76,6 @@ describe('OpenAPI contract', () => {
     expect(build.unresolved).toEqual([]);
   });
 
-  it('mọi route đều có thân phản hồi suy ra từ kiểu, hoặc là 204 hay chuyển hướng', () => {
-    // Route mới trả dữ liệu theo cách bộ sinh không đọc được (kiểu any, hàm trả về ngoài thân hàm xử lý) thì bài này đỏ.
-    expect(build.responseGaps).toEqual([]);
-    const login = (document.paths as Json)['/api/v1/auth/login'].post.responses['200'].content['application/json'].schema;
-    expect(login.properties.user).toEqual({ $ref: '#/components/schemas/UserProfile' });
-    expect(login.required).toEqual(expect.arrayContaining(['user', 'expiresAt']));
-    const noContent = (document.paths as Json)['/api/v1/admin/campaigns/{id}'].delete.responses['204'];
-    expect(noContent.content).toBeUndefined();
-    const redirect = (document.paths as Json)['/api/v1/auth/google'].get.responses['302'];
-    expect(redirect.description).toBe('Chuyển hướng.');
-    const csv = (document.paths as Json)['/api/v1/reports/exports'].post.responses['200'].content;
-    expect(Object.keys(csv)).toEqual(expect.arrayContaining(['text/csv; charset=utf-8', 'text/html; charset=utf-8']));
-  });
-
   it('đăng nhập công khai, route ghi cần mã CSRF, route nội bộ dùng khóa riêng', () => {
     const paths = document.paths as Json;
     const login = paths['/api/v1/auth/login'].post as Json;

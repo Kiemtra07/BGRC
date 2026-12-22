@@ -17,6 +17,10 @@ function equal(left: unknown | Missing, right: unknown | Missing): boolean {
   return isDeepStrictEqual(left, right);
 }
 
+function clone<T>(value: T): T {
+  return value === missing ? value : structuredClone(value);
+}
+
 function isPlainObject(value: unknown | Missing): value is Record<string, unknown> {
   return value !== missing && value !== null && typeof value === 'object' && !Array.isArray(value);
 }
@@ -95,11 +99,9 @@ function mergeValue(
   remote: unknown | Missing,
   path: string,
 ): unknown | Missing {
-  // Không sao chép nhánh được chọn: ba đầu vào là bản chụp JSON riêng của `threeWayMergeState`, không
-  // ai khác giữ, và mỗi nhánh con chỉ xuất hiện ở một chỗ trong kết quả.
-  if (equal(local, base)) return remote;
-  if (equal(remote, base)) return local;
-  if (equal(local, remote)) return local;
+  if (equal(local, base)) return clone(remote);
+  if (equal(remote, base)) return clone(local);
+  if (equal(local, remote)) return clone(local);
 
   if (base === missing || local === missing || remote === missing) {
     throw new StateMergeConflictError(path);
@@ -121,10 +123,6 @@ function jsonSnapshot<T>(value: T): T {
   return JSON.parse(serialized) as T;
 }
 
-/**
- * Gộp ba chiều. Cả ba đầu vào chỉ được đọc và được chụp JSON trước khi gộp, nên kết quả không dùng
- * chung đối tượng nào với người gọi (khóa bởi `tests/unit/state-merge-isolation.test.ts`).
- */
 export function threeWayMergeState<T>(base: T, local: T, remote: T): T {
   return mergeValue(jsonSnapshot(base), jsonSnapshot(local), jsonSnapshot(remote), '') as T;
 }

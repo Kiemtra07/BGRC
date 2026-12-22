@@ -288,34 +288,31 @@ export async function driveTo(findingId: string, target: Status): Promise<void> 
   await ok({ actor: 'INTERNAL_APPROVER', action: 'INTERNAL_WAIVE' });
 }
 
-/** Thân yêu cầu tạo loại báo cáo một cấp; tách ra để bài kiểm schema dùng lại đúng dữ liệu này. */
-export const oneTierChannelPayload = (code = 'GOLDEN_ONE_TIER') => ({
-  code, name: 'Loại báo cáo một cấp cho kịch bản vàng', description: 'Kịch bản vàng.', category: 'THEMATIC_AUDIT',
-  icon: 'FileSpreadsheet', badgeColor: 'teal', inputMethods: ['WEB_FORM'], issuingDepartment: 'Ban Kiểm toán Nội bộ', isActive: true,
-  schemaConfig: {
-    tableName: 'golden_one_tier', excelHeaderRowIndex: 1, dataStartRowIndex: 2,
-    fields: [{ fieldKey: 'noi_dung_rieng', label: 'Nội dung riêng', dataType: 'string', isRequired: false, excelHeaderAliases: [], displayOrder: 1, showInTableGrid: true }],
-    formTemplate: { name: 'Mẫu một cấp', source: 'MANUAL', blocks: [{ id: 'section-1', type: 'SECTION', title: 'Thông tin', width: 'FULL' }, { id: 'field-1', type: 'FIELD', fieldKey: 'noi_dung_rieng', width: 'HALF' }] },
-  },
-  workflowConfig: {
-    id: 'wf-golden-one-tier', channelId: '', workflowType: 'ONE_TIER',
-    stages: [
-      { stageId: 'branch', stageName: 'Chi nhánh khắc phục', statusCode: 'PENDING', allowedRoles: ['BRANCH_INPUT'], availableButtons: [] },
-      { stageId: 'head-office', stageName: 'Phê duyệt HT', statusCode: 'SUBMITTED_INTERNAL', allowedRoles: ['INTERNAL_APPROVER'], availableButtons: [] },
-    ],
-  },
-  slaConfig: { defaultDays: 12, highRiskDays: 5, mediumRiskDays: 12, lowRiskDays: 20, escalationAfterDaysOverdue: 2, reminderDaysBefore: [3, 1], businessDaysOnly: true, holidayDates: [] },
-  integrationConfig: {
-    googleSheets: { enabled: false, spreadsheetId: '', sheetName: 'AuditBGS', syncMode: 'UPSERT' },
-    email: { enabled: false, sendOnSubmission: false, sendBeforeDeadline: false, sendWhenOverdue: false, sendTime: '08:30', recipientRoles: ['INTERNAL_APPROVER'], additionalRecipients: [], subjectTemplate: '[Audit BGS] {{reportName}}' },
-  },
-});
-
 /** Loại báo cáo một cấp: chi nhánh nộp là lên thẳng Hội sở. Tạo một lần cho mỗi tệp test. */
 export async function createOneTierChannel(): Promise<string> {
   const response = await app.inject({
     method: 'POST', url: '/api/v1/admin/channels', headers: { 'x-user-id': 'user-admin' },
-    payload: oneTierChannelPayload(),
+    payload: {
+      code: 'GOLDEN_ONE_TIER', name: 'Loại báo cáo một cấp cho kịch bản vàng', description: 'Kịch bản vàng.', category: 'THEMATIC_AUDIT',
+      icon: 'FileSpreadsheet', badgeColor: 'teal', inputMethods: ['WEB_FORM'], issuingDepartment: 'Ban Kiểm toán Nội bộ', isActive: true,
+      schemaConfig: {
+        tableName: 'golden_one_tier', excelHeaderRowIndex: 1, dataStartRowIndex: 2,
+        fields: [{ fieldKey: 'noi_dung_rieng', label: 'Nội dung riêng', dataType: 'string', isRequired: false, excelHeaderAliases: [], displayOrder: 1, showInTableGrid: true }],
+        formTemplate: { name: 'Mẫu một cấp', source: 'MANUAL', blocks: [{ id: 'section-1', type: 'SECTION', title: 'Thông tin', width: 'FULL' }, { id: 'field-1', type: 'FIELD', fieldKey: 'noi_dung_rieng', width: 'HALF' }] },
+      },
+      workflowConfig: {
+        id: 'wf-golden-one-tier', channelId: '', workflowType: 'ONE_TIER',
+        stages: [
+          { stageId: 'branch', stageName: 'Chi nhánh khắc phục', statusCode: 'PENDING', allowedRoles: ['BRANCH_INPUT'], availableButtons: [] },
+          { stageId: 'head-office', stageName: 'Phê duyệt HT', statusCode: 'SUBMITTED_INTERNAL', allowedRoles: ['INTERNAL_APPROVER'], availableButtons: [] },
+        ],
+      },
+      slaConfig: { defaultDays: 12, highRiskDays: 5, mediumRiskDays: 12, lowRiskDays: 20, escalationAfterDaysOverdue: 2, reminderDaysBefore: [3, 1], businessDaysOnly: true, holidayDates: [] },
+      integrationConfig: {
+        googleSheets: { enabled: false, spreadsheetId: '', sheetName: 'AuditBGS', syncMode: 'UPSERT' },
+        email: { enabled: false, sendOnSubmission: false, sendBeforeDeadline: false, sendWhenOverdue: false, sendTime: '08:30', recipientRoles: ['INTERNAL_APPROVER'], additionalRecipients: [], subjectTemplate: '[Audit BGS] {{reportName}}' },
+      },
+    },
   });
   expect(response.statusCode, response.body).toBe(200);
   return response.json().id as string;

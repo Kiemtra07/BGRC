@@ -50,7 +50,7 @@ export interface SystemProxy {
 }
 
 export class ProxySetupError extends Error {
-  constructor(public readonly code: 'PROXY_URL_INVALID' | 'PROXY_SCHEME_UNSUPPORTED' | 'PROXY_PAC_FAILED' | 'PROXY_FORM_INVALID', message: string) {
+  constructor(public readonly code: 'PROXY_URL_INVALID' | 'PROXY_SCHEME_UNSUPPORTED' | 'PROXY_PAC_FAILED', message: string) {
     super(message);
     this.name = 'ProxySetupError';
   }

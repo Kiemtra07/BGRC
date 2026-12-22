@@ -1,7 +1,6 @@
 import React, { FormEvent, useEffect, useState } from 'react';
 import { ArrowRight, CircleAlert, Eye, EyeOff, LockKeyhole, LogIn, ShieldCheck, UserRound } from 'lucide-react';
 import { LoginDTO } from '../../../shared/contracts';
-import { GATEWAY_SETTINGS_PATH, behindGateway } from '../../services/gateway';
 
 interface LoginPageProps {
   onLogin: (credentials: LoginDTO) => Promise<void>;
@@ -315,7 +314,6 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin, onForgotPassword 
               </button>
 
               {onForgotPassword && <button type="button" onClick={forgotPassword} className="w-full rounded-lg py-1 text-center text-xs font-bold text-brand-600 transition-colors hover:text-brand-800 hover:underline">Quên mật khẩu?</button>}
-              {behindGateway() && <a href={GATEWAY_SETTINGS_PATH} className="block w-full rounded-lg py-1 text-center text-xs font-bold text-slate-600 underline underline-offset-2 transition-colors hover:text-brand-700">Cài đặt kết nối (proxy)</a>}
             </form>
 
           </div>

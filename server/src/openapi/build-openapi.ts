@@ -5,8 +5,6 @@ import { z } from 'zod';
 import * as contracts from '../../../shared/contracts';
 import * as userDrafts from '../repositories/user-drafts';
 import type * as TS from 'typescript';
-import { describeResponses } from './responses';
-import { createTypeSchemaConverter } from './type-schema';
 
 /**
  * Sinh tài liệu OpenAPI 3.1 từ chính mã nguồn: danh sách route lấy bằng cách đọc cú pháp của
@@ -14,10 +12,9 @@ import { createTypeSchemaConverter } from './type-schema';
  *
  * Phạm vi: đường dẫn, phương thức, tham số đường dẫn, điều kiện truy vấn và thân yêu cầu đọc bằng
  * `Schema.parse(req.body|req.query)` (trong hàm xử lý hoặc một hàm cục bộ mà nó gọi), tệp tải lên,
- * mã thành công, kiểu xác thực. Thân phản hồi không có schema khai báo trong mã, nên nó lấy từ kiểu
- * TypeScript mà hàm xử lý trả về hoặc đưa vào `reply.send` (xem responses.ts và type-schema.ts).
- * Route nào đọc dữ liệu vào bằng cách khác được liệt kê trong `unresolved`, route nào chưa suy ra
- * được thân phản hồi nằm trong `responseGaps`, để người đọc biết chỗ còn thiếu.
+ * mã thành công, kiểu xác thực. Không mô tả thân phản hồi: máy chủ chưa khai báo schema phản hồi,
+ * nên mỗi mã thành công chỉ có mô tả. Route nào đọc dữ liệu vào bằng cách khác được liệt kê trong
+ * `unresolved` để người đọc biết chỗ còn thiếu.
  */
 
 const ts = createRequire(import.meta.url)('typescript') as typeof TS;
@@ -50,30 +47,16 @@ export interface RouteInfo {
   /** Khóa riêng mà hàm xử lý tự kiểm tra (cron hoặc bộ quét), khác phiên đăng nhập. */
   serviceAuth?: 'cron' | 'scanner';
   successCodes: number[];
-  /** Hàm xử lý, để đọc kiểu trả về khi có chương trình TypeScript. Không đưa vào tài liệu. */
-  handler?: TS.Node;
-  /** Hàm cấp tệp của tệp chứa route, để mở các hàm trả về reply. Không đưa vào tài liệu. */
-  localFunctions?: Map<string, TS.Node>;
-  /** Tên tệp chứa route, dùng trong thông báo. */
-  file?: string;
 }
 
 export interface DiscoveredRoutes {
   routes: RouteInfo[];
   publicPaths: string[];
-  localFunctions: Map<string, TS.Node>;
-  source: TS.SourceFile;
 }
 
-/**
- * Đọc danh sách route từ cú pháp. Truyền `program` để dùng cây cú pháp của chương trình, khi đó
- * `RouteInfo.handler` là nút mà TypeChecker hiểu được. `knownPublicPaths` là các đường dẫn công khai
- * khai báo ở tệp khác (route đặt trong server/src/routes/ không tự khai báo `publicPaths`).
- */
-export function discoverRoutes(sourceFile: string, program?: TS.Program, knownPublicPaths: string[] = []): DiscoveredRoutes {
-  const fromProgram = program?.getSourceFile(sourceFile.replace(/\\/g, '/'));
-  if (program && !fromProgram) throw new Error(`Chương trình TypeScript không chứa ${sourceFile}`);
-  const source = fromProgram ?? ts.createSourceFile(sourceFile, fs.readFileSync(sourceFile, 'utf8'), ts.ScriptTarget.ES2022, true, ts.ScriptKind.TS);
+export function discoverRoutes(sourceFile: string): DiscoveredRoutes {
+  const text = fs.readFileSync(sourceFile, 'utf8');
+  const source = ts.createSourceFile(sourceFile, text, ts.ScriptTarget.ES2022, true, ts.ScriptKind.TS);
 
   const constStrings = new Map<string, string>();
   const localFunctions = new Map<string, TS.Node>();
@@ -89,24 +72,9 @@ export function discoverRoutes(sourceFile: string, program?: TS.Program, knownPu
     }
   }
 
-  // Hằng chuỗi khai báo ở tệp khác (ví dụ đường dẫn cron dùng chung giữa `publicPaths` và route):
-  // đi theo import bằng TypeChecker. Không có `program` thì chỉ đọc được hằng cùng tệp.
-  const checker = program?.getTypeChecker();
-  const resolveImportedString = (node: TS.Identifier): string | undefined => {
-    if (!checker) return undefined;
-    const symbol = checker.getSymbolAtLocation(node);
-    if (!symbol) return undefined;
-    const target = symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
-    const declaration = target.valueDeclaration;
-    if (declaration && ts.isVariableDeclaration(declaration) && declaration.initializer && ts.isStringLiteralLike(declaration.initializer)) {
-      return declaration.initializer.text;
-    }
-    return undefined;
-  };
-
   const resolveString = (node: TS.Node): string | undefined => {
     if (ts.isStringLiteralLike(node)) return node.text;
-    if (ts.isIdentifier(node)) return constStrings.get(node.text) ?? resolveImportedString(node);
+    if (ts.isIdentifier(node)) return constStrings.get(node.text);
     if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken) {
       const left = resolveString(node.left);
       const right = resolveString(node.right);
@@ -138,7 +106,7 @@ export function discoverRoutes(sourceFile: string, program?: TS.Program, knownPu
       }
     }
   }
-  const publicSet = new Set([...publicPaths, ...knownPublicPaths]);
+  const publicSet = new Set(publicPaths);
 
   const scan = (handler: TS.Node, route: RouteInfo, depth: number, visited: Set<string>): void => {
     // Biến gán từ req.body, ví dụ const payload = (req.body ?? {}): parse(payload) hay parse({ ...payload, mặc định }) cũng là thân yêu cầu.
@@ -184,7 +152,7 @@ export function discoverRoutes(sourceFile: string, program?: TS.Program, knownPu
   const routes: RouteInfo[] = [];
   const addRoute = (method: HttpMethod, rawPath: string, handler: TS.Node | undefined, node: TS.Node): void => {
     const line = source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
-    const route: RouteInfo = { method, path: rawPath, line, isPublic: publicSet.has(rawPath), bodySchemas: [], querySchemas: [], multipart: false, readsBody: false, successCodes: [], handler, localFunctions, file: path.basename(sourceFile) };
+    const route: RouteInfo = { method, path: rawPath, line, isPublic: publicSet.has(rawPath), bodySchemas: [], querySchemas: [], multipart: false, readsBody: false, successCodes: [] };
     if (handler) scan(handler, route, 0, new Set());
     route.successCodes = [...new Set(route.successCodes.filter(code => code >= 200 && code < 300))].sort((a, b) => a - b);
     routes.push(route);
@@ -220,7 +188,7 @@ export function discoverRoutes(sourceFile: string, program?: TS.Program, knownPu
   };
   visit(source);
 
-  return { routes, publicPaths, localFunctions, source };
+  return { routes, publicPaths };
 }
 
 const isZodSchema = (value: unknown): value is z.ZodType => typeof value === 'object' && value !== null && '_zod' in value;
@@ -252,36 +220,16 @@ function toJsonSchema(schema: z.ZodType): JsonObject {
 
 const pascal = (text: string): string => text.split(/[^A-Za-z0-9]+/).filter(Boolean).map(part => part[0]!.toUpperCase() + part.slice(1)).join('');
 
-function createProgram(appFile: string): TS.Program {
-  const configPath = ts.findConfigFile(path.dirname(appFile), ts.sys.fileExists, 'tsconfig.server.json');
-  if (!configPath) throw new Error('Không tìm thấy tsconfig.server.json để đọc kiểu của hàm xử lý.');
-  const config = ts.readConfigFile(configPath, ts.sys.readFile);
-  if (config.error) throw new Error(ts.flattenDiagnosticMessageText(config.error.messageText, '\n'));
-  const parsed = ts.parseJsonConfigFileContent(config.config, ts.sys, path.dirname(configPath));
-  return ts.createProgram([appFile.replace(/\\/g, '/')], parsed.options);
-}
-
 export interface OpenApiBuild {
   document: JsonObject;
   routes: RouteInfo[];
-  /** Route chưa suy ra được thân phản hồi (không có kiểu cụ thể, không phải 204 hay chuyển hướng). */
-  responseGaps: Array<{ method: string; path: string; line: number }>;
   /** Route có thân hoặc điều kiện đọc ở nơi bộ sinh không đọc được: ghi lại để biết phần còn thiếu. */
   unresolved: Array<{ method: string; path: string; line: number; reason: string }>;
 }
 
 export function buildOpenApi(appFile = path.resolve('server/src/app.ts'), version = '1.0.0'): OpenApiBuild {
-  const program = createProgram(appFile);
-  const checker = program.getTypeChecker();
-  const main = discoverRoutes(appFile, program);
-  // Route chuyển ra server/src/routes/ vẫn là một phần của hợp đồng: đọc mọi tệp ở đó theo cùng cách.
-  const routeDir = path.join(path.dirname(appFile), 'routes');
-  const routeFiles = fs.existsSync(routeDir) ? fs.readdirSync(routeDir).filter(name => name.endsWith('.ts')).sort().map(name => path.join(routeDir, name)) : [];
-  const routes = [...main.routes, ...routeFiles.flatMap(file => discoverRoutes(file, program, main.publicPaths).routes)];
-  const source = main.source;
-  const converter = createTypeSchemaConverter(program, checker, source);
+  const { routes } = discoverRoutes(appFile);
   const componentSchemas: Record<string, JsonObject> = {};
-  const responseGaps: OpenApiBuild['responseGaps'] = [];
   const unresolved: OpenApiBuild['unresolved'] = [];
   const operationIds = new Set<string>();
   const paths: Record<string, Record<string, JsonObject>> = {};
@@ -347,32 +295,7 @@ export function buildOpenApi(appFile = path.resolve('server/src/app.ts'), versio
     }
 
     const responses: JsonObject = {};
-    const analyzed = (route.handler ? describeResponses(route.handler, checker, converter, route.localFunctions ?? new Map()) : []).filter(item => item.status >= 200 && item.status < 400);
-    const statuses = [...new Set([...analyzed.map(item => item.status), ...route.successCodes])].sort((a, b) => a - b);
-    for (const code of statuses.length > 0 ? statuses : [200]) {
-      const forStatus = analyzed.filter(item => item.status === code);
-      const content: Record<string, JsonObject[]> = {};
-      for (const item of forStatus) {
-        if (item.schema && item.contentType) (content[item.contentType] ??= []).push(item.schema);
-      }
-      if (Object.keys(content).length > 0) {
-        responses[String(code)] = {
-          description: 'Thành công.',
-          content: Object.fromEntries(Object.entries(content).map(([contentType, schemas]) => {
-            // Nhiều nhánh có thể trả cùng một dạng: chỉ giữ một bản mỗi dạng.
-            const distinct = [...new Map(schemas.map(schema => [JSON.stringify(schema), schema])).values()];
-            return [contentType, { schema: distinct.length === 1 ? distinct[0] : { anyOf: distinct } }];
-          })),
-        };
-      } else if (code === 204 || forStatus.some(item => item.noContent)) {
-        responses[String(code)] = { description: 'Thành công, không có nội dung.' };
-      } else if (forStatus.some(item => item.redirect)) {
-        responses[String(code)] = { description: 'Chuyển hướng.' };
-      } else {
-        responses[String(code)] = { description: 'Thành công. Thân phản hồi chưa có schema.' };
-        responseGaps.push({ method: route.method.toUpperCase(), path: route.path, line: route.line });
-      }
-    }
+    for (const code of route.successCodes.length > 0 ? route.successCodes : [200]) responses[String(code)] = { description: code === 204 ? 'Thành công, không có nội dung.' : 'Thành công. Thân phản hồi chưa có schema.' };
     if (bodies.length > 0 || route.querySchemas.length > 0) responses['422'] = { $ref: '#/components/responses/Problem' };
     if (!route.isPublic || route.serviceAuth) {
       responses['401'] = { $ref: '#/components/responses/Problem' };
@@ -390,11 +313,6 @@ export function buildOpenApi(appFile = path.resolve('server/src/app.ts'), versio
   }
 
   const sortedPaths = Object.fromEntries(Object.entries(paths).sort(([a], [b]) => a.localeCompare(b)).map(([key, value]) => [key, Object.fromEntries(httpMethods.filter(method => value[method]).map(method => [method, value[method]]))]));
-  // Kiểu đặt tên theo khai báo có thể trùng tên một schema yêu cầu: dừng thay vì ghi đè lặng lẽ.
-  for (const [name, schema] of Object.entries(converter.components)) {
-    if (name in componentSchemas && JSON.stringify(componentSchemas[name]) !== JSON.stringify(schema)) throw new Error(`Schema phản hồi ${name} trùng tên một schema yêu cầu khác nội dung.`);
-    componentSchemas[name] = schema;
-  }
   const sortedSchemas = Object.fromEntries(Object.entries(componentSchemas).sort(([a], [b]) => a.localeCompare(b)));
 
   const document: JsonObject = {
@@ -439,7 +357,7 @@ export function buildOpenApi(appFile = path.resolve('server/src/app.ts'), versio
     },
   };
 
-  return { document, routes, unresolved, responseGaps };
+  return { document, routes, unresolved };
 }
 
 export const openApiFile = path.resolve('docs/openapi.json');

@@ -1,24 +1,18 @@
 /**
  * Đo thời gian từng bước của luồng hồ sơ khi kho đã có 0, 5.000 và 20.000 hồ sơ.
  *
- * Mặc định chạy ở chế độ bộ nhớ (không PostgreSQL, không mạng), nên chỉ đo phần việc của ứng dụng:
- * ghép trạng thái, kiểm quyền, ghi sổ sự kiện và dựng bản lưu. Con số này là mốc để so khi chuyển sang
- * ghi theo từng hồ sơ (N01) hoặc sang lõi Rust.
- *
- * Đặt `PERF_STORE_MODE=postgres` cùng `DATABASE_URL` (đã chạy `npm run db:migrate`) để đo trên một
- * PostgreSQL thật, gồm giao dịch, khóa advisory và bản chiếu `finding_records`. Chỉ nên trỏ vào một
- * database dùng một lần: kịch bản ghi hàng chục nghìn hồ sơ tổng hợp. `PERF_SIZES=0,5000` đổi các
- * mốc kích thước (mặc định 0, 5000, 20000) và `PERF_SAMPLES` đổi số hồ sơ mỗi mốc (mặc định 8).
+ * Chạy ở chế độ bộ nhớ (không PostgreSQL, không mạng), nên chỉ đo phần việc của ứng dụng: ghép
+ * trạng thái, kiểm quyền, ghi sổ sự kiện và dựng bản lưu. Con số này là mốc để so khi chuyển sang
+ * ghi theo từng hồ sơ (N01) hoặc sang lõi Rust. Mốc trên PostgreSQL thật cần chạy ở staging.
  *
  * Mỗi mốc kích thước đo SAMPLES hồ sơ đi hết đường nộp, duyệt, bỏ lỗi; báo trung vị và p95 theo bước.
  */
 process.env.NODE_ENV = 'test';
-const storeMode = process.env.PERF_STORE_MODE === 'postgres' ? 'postgres' : 'memory';
-process.env.DATA_STORE_MODE = storeMode;
+process.env.DATA_STORE_MODE = 'memory';
 process.env.SEED_DEMO_DATA = 'true';
 
-const SIZES = (process.env.PERF_SIZES ?? '0,5000,20000').split(',').map(item => Number(item.trim()));
-const SAMPLES = Number(process.env.PERF_SAMPLES ?? 8);
+const SIZES = [0, 5_000, 20_000];
+const SAMPLES = 8;
 const BATCH_SIZE = 500;
 
 const OFFICER = 'user-internal-officer';
@@ -119,7 +113,7 @@ try {
       }])),
     });
   }
-  console.log(JSON.stringify({ mode: storeMode === 'postgres' ? 'PostgreSQL thật qua DATABASE_URL' : 'bộ nhớ, không PostgreSQL, không mạng', samplesPerStep: SAMPLES, report }, null, 2));
+  console.log(JSON.stringify({ mode: 'bộ nhớ, không PostgreSQL, không mạng', samplesPerStep: SAMPLES, report }, null, 2));
 } finally {
   await app.close();
 }

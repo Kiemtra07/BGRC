@@ -4,11 +4,8 @@ import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { UpstreamError } from './errors';
 import { createPacDetector, createPacEvaluator } from './pac';
-import type { ProxyConfigStore } from './proxy-config';
 import { ProxySetupError, chooseRoutes, defaultSystemProxyReader, describeRoutes, type ProxyDeps, type ProxySettings } from './proxy-settings';
 import { isCacheableRead, sessionTokenFromCookie, type ReadCache } from './read-cache';
-import { SECURITY_HEADERS, problem, sendJson } from './responses';
-import { createSettingsHandler } from './settings-routes';
 import { requestUpstream } from './upstream';
 
 /**
@@ -22,8 +19,6 @@ export interface GatewayOptions {
   /** Thư mục giao diện đã dựng (`dist`). Bỏ trống thì cổng chỉ chuyển tiếp `/api`. */
   staticDir?: string;
   proxy?: ProxySettings;
-  /** Kho cấu hình proxy sửa được trên trang cài đặt. Có kho thì `proxy` không còn dùng. */
-  configStore?: ProxyConfigStore;
   /** Thay phần đọc cấu hình hệ thống, chạy tệp PAC và tự dò WPAD. Dùng khi thử nghiệm. */
   proxyDeps?: Partial<ProxyDeps>;
   /** Bộ nhớ đệm đọc ngoại tuyến. Bỏ trống thì không đệm gì. */
@@ -52,8 +47,25 @@ const MIME: Record<string, string> = {
   '.woff': 'font/woff', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8', '.wasm': 'application/wasm',
 };
 
+/** Cùng bộ tiêu đề bảo mật với vercel.json, trừ HSTS vì cổng chạy http trên máy này. */
+const SECURITY_HEADERS: Record<string, string> = {
+  'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; frame-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'no-referrer',
+  'Cross-Origin-Opener-Policy': 'same-origin',
+  'Permissions-Policy': 'geolocation=(), microphone=(), camera=(), payment=()',
+};
+
 function isLoopback(hostname: string): boolean {
   return ['localhost', '127.0.0.1', '[::1]'].includes(hostname) || hostname.endsWith('.localhost');
+}
+
+function problem(res: http.ServerResponse, status: number, code: string, title: string, detail: string): void {
+  if (res.headersSent) { res.destroy(); return; }
+  const body = JSON.stringify({ type: `https://audit-bgs.local/problems/${code.toLowerCase().replaceAll('_', '-')}`, title, status, detail, code });
+  res.writeHead(status, { 'Content-Type': 'application/problem+json; charset=utf-8', 'Cache-Control': 'no-store', ...SECURITY_HEADERS });
+  res.end(body);
 }
 
 /** Cookie của bản web đặt cho https và tên miền của nó; ở máy này phải bỏ Secure và Domain thì trình duyệt mới giữ. */
@@ -69,16 +81,13 @@ export function createGateway(options: GatewayOptions): Gateway {
   }
   const staticRoot = options.staticDir ? path.resolve(options.staticDir) : null;
   const timeoutMs = options.timeoutMs ?? 60_000;
-  const fixedProxy: ProxySettings = options.proxy ?? { mode: 'none' };
-  /** Đọc lại mỗi lần dùng: trang cài đặt đổi được cấu hình khi cổng đang chạy. */
-  const proxySettings = (): ProxySettings => options.configStore?.current() ?? fixedProxy;
-  const makeDeps = (): ProxyDeps => ({
+  const proxySettings: ProxySettings = options.proxy ?? { mode: 'none' };
+  const proxyDeps: ProxyDeps = {
     readSystem: defaultSystemProxyReader(),
     evaluatePac: createPacEvaluator(),
     detectPacUrl: createPacDetector(),
     ...options.proxyDeps,
-  });
-  let proxyDeps = makeDeps();
+  };
 
   const forwardApi = async (req: http.IncomingMessage, res: http.ServerResponse, url: URL): Promise<void> => {
     const ownOrigin = `http://${req.headers.host}`;
@@ -125,7 +134,7 @@ export function createGateway(options: GatewayOptions): Gateway {
 
     let upstream: http.IncomingMessage;
     try {
-      const routes = await chooseRoutes(target, proxySettings(), proxyDeps);
+      const routes = await chooseRoutes(target, proxySettings, proxyDeps);
       const hasBody = !['GET', 'HEAD'].includes(req.method ?? 'GET');
       upstream = await requestUpstream(target, { method: req.method ?? 'GET', headers, body: hasBody ? req : undefined }, routes, timeoutMs);
     } catch (error) {
@@ -219,13 +228,6 @@ export function createGateway(options: GatewayOptions): Gateway {
       stat = fs.statSync(file, { throwIfNoEntry: false });
       if (!stat?.isFile()) { problem(res, 404, 'GATEWAY_NO_UI', 'Chưa có giao diện', 'Thiếu index.html. Chạy "npx vite build" rồi khởi động lại cổng.'); return; }
     }
-    // Đánh dấu trang ứng dụng để giao diện biết đang chạy qua cổng và hiện liên kết cài đặt.
-    if (settingsHandler && file === path.join(staticRoot, 'index.html')) {
-      const page = Buffer.from(fs.readFileSync(file, 'utf8').replace('</head>', '<meta name="audit-bgs-gateway" content="settings"></head>'));
-      res.writeHead(200, { 'Content-Type': MIME['.html'], 'Content-Length': page.length, 'Cache-Control': 'no-cache', ...SECURITY_HEADERS });
-      res.end(page);
-      return;
-    }
     const extension = path.extname(file).toLowerCase();
     const hashed = file.includes(`${path.sep}assets${path.sep}`);
     res.writeHead(200, {
@@ -238,12 +240,7 @@ export function createGateway(options: GatewayOptions): Gateway {
   };
 
   /** Có thể ném ProxySetupError khi cấu hình proxy sai; trang trạng thái đổi lỗi đó thành câu chữ. */
-  const describeNetwork = async (): Promise<string> => describeRoutes(await chooseRoutes(remote, proxySettings(), proxyDeps));
-
-  const settingsHandler = options.configStore && createSettingsHandler({
-    remote, store: options.configStore, network: describeNetwork, makeDeps, timeoutMs,
-    onChange: () => { proxyDeps = makeDeps(); },
-  });
+  const describeNetwork = async (): Promise<string> => describeRoutes(await chooseRoutes(remote, proxySettings, proxyDeps));
 
   const handle = (req: http.IncomingMessage, res: http.ServerResponse): void => {
     // Chặn tên miền lạ trỏ về máy này (DNS rebinding): cổng chỉ nhận lời gọi tới localhost.
@@ -254,13 +251,9 @@ export function createGateway(options: GatewayOptions): Gateway {
     const url = new URL(req.url ?? '/', 'http://localhost');
     if (url.pathname === '/_gateway/status') {
       void describeNetwork().catch(error => (error instanceof Error ? error.message : 'không rõ')).then(network => {
-        sendJson(res, { remote: remote.origin, network, offlineCache: Boolean(options.cache) });
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...SECURITY_HEADERS });
+        res.end(JSON.stringify({ remote: remote.origin, network, offlineCache: Boolean(options.cache) }));
       });
-      return;
-    }
-    if (url.pathname.startsWith('/_gateway/')) {
-      if (settingsHandler) settingsHandler(req, res, url);
-      else problem(res, 404, 'GATEWAY_NOT_FOUND', 'Không tìm thấy', 'Cổng nội bộ không có địa chỉ này.');
       return;
     }
     if (url.pathname === '/api' || url.pathname.startsWith('/api/')) {

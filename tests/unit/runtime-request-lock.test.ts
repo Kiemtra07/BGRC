@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import fastify, { FastifyInstance, FastifyRequest } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
@@ -5,7 +6,6 @@ import {
   requestCarriesCredentials,
   shouldHydrateRuntimeStatePerRequest,
 } from '../../server/src/state/runtime-request-lock';
-import { readServerSource } from './server-source';
 
 const tick = (ms: number) => new Promise(resolve => { setTimeout(resolve, ms); });
 
@@ -37,7 +37,7 @@ describe('shouldHydrateRuntimeStatePerRequest', () => {
   });
 
   it('keeps a cold-start state merge conflict from terminating the API module', () => {
-    const appSource = readServerSource();
+    const appSource = fs.readFileSync('server/src/app.ts', 'utf8');
     expect(appSource).toContain('async function persistStartupCompatibilityState()');
     expect(appSource).toContain('if (!(error instanceof StateMergeConflictError)) throw error;');
     expect(appSource).toContain('].some(Boolean)) await persistStartupCompatibilityState();');
@@ -264,7 +264,7 @@ describe('runtime state hydration hooks survive an aborted connection', () => {
   });
 
   it('wires the close hook and the credential short-circuit in the real application', () => {
-    const appSource = readServerSource();
+    const appSource = fs.readFileSync('server/src/app.ts', 'utf8');
     expect(appSource).toContain("request.raw.on('close', () => releaseRuntimeRequest(request))");
     expect(appSource).toContain('if (request.raw.destroyed) releaseRuntimeRequest(request);');
     expect(appSource).toContain('carriesCredentials: requestCarriesCredentials(process.env, request.headers)');
