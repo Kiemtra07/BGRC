@@ -29,7 +29,8 @@ describe('menu tài khoản trên thanh đầu trang', () => {
     expect(source).toContain('aria-haspopup="menu"');
     expect(source).toContain('aria-expanded={open}');
     expect(source).toContain('role="menu"');
-    expect(source.match(/role="menuitem"/g)).toHaveLength(2);
+    // Đổi mật khẩu, đăng xuất, và cài đặt kết nối chỉ hiện ở bản local chạy qua cổng.
+    expect(source.match(/role="menuitem"/g)).toHaveLength(3);
   });
 
   it('đóng bằng Esc và trả tiêu điểm về nút mở', () => {
