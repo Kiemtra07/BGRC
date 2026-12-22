@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import type { Finding, UserProfile } from '../../shared/contracts';
 import {
@@ -13,13 +14,19 @@ interface QueryResult { rows: Array<Record<string, unknown>>; rowCount: number }
 class FakeClient {
   public readonly queries: Array<{ sql: string; params: unknown[] }> = [];
   public released = false;
-  public constructor(private readonly hashRows: Array<Record<string, unknown>> = []) {}
+  public constructor(
+    private readonly hashRows: Array<Record<string, unknown>> = [],
+    private readonly payloadRows: Array<Record<string, unknown>> = [],
+  ) {}
 
   public async query(sql: string, params: unknown[] = []): Promise<QueryResult> {
     const normalized = sql.replace(/\s+/g, ' ').trim();
     this.queries.push({ sql: normalized, params });
     if (/SELECT finding_id, content_hash FROM finding_records/i.test(normalized)) {
       return { rows: this.hashRows, rowCount: this.hashRows.length };
+    }
+    if (/SELECT finding_id, payload, evidence_count FROM finding_records/i.test(normalized)) {
+      return { rows: this.payloadRows, rowCount: this.payloadRows.length };
     }
     return { rows: [], rowCount: 0 };
   }
@@ -313,15 +320,48 @@ describe('đồng bộ bảng chiếu hồ sơ', () => {
     });
   });
 
+  const reverseKeys = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(reverseKeys);
+    if (value && typeof value === 'object') {
+      return Object.fromEntries(Object.entries(value as Record<string, unknown>).reverse().map(([key, inner]) => [key, reverseKeys(inner)]));
+    }
+    return value;
+  };
+
+  describe('tương thích với vân tay mà bản đã phát hành lưu trong bảng', () => {
+    it('hồ sơ đọc lại từ JSONB cho đúng vân tay cũ, là SHA-256 của JSON.stringify', () => {
+      // Đúng chuỗi PostgreSQL trả về cho cột jsonb: khóa ngắn đứng trước, cùng độ dài thì so theo byte.
+      const fromJsonb = JSON.parse(
+        '{"id":"a","cif":"10482910","version":2,"auditDate":"2026-09-01","branchCode":"635","approvalRoute":{"mode":"x","stages":[{"a":1,"bb":2}]}}',
+      ) as Finding;
+      const released = crypto.createHash('sha256').update(JSON.stringify(fromJsonb)).update('|evidence:2').digest('hex');
+
+      expect(findingContentHash(fromJsonb, 2)).toBe(released);
+      expect(findingContentHash(reverseKeys(fromJsonb) as Finding, 2)).toBe(released);
+    });
+
+    const item = finding({ id: 'a' });
+    const oldHashRows = [{ finding_id: 'a', content_hash: 'van-tay-tinh-theo-thu-tu-khoa-khac' }];
+    const recordsWith = (payload: unknown, evidenceCount: number) => new PostgresFindingRecords({
+      pool: new FakePool(new FakeClient(oldHashRows, [{ finding_id: 'a', payload, evidence_count: evidenceCount }])) as never,
+    });
+
+    it('chấp nhận dòng có vân tay cũ khi nội dung trong bảng vẫn khớp hồ sơ', async () => {
+      await expect(recordsWith(reverseKeys(item), 0).assertCoverage([item], noEvidence)).resolves.toBeUndefined();
+    });
+
+    it('vẫn từ chối khi nội dung trong bảng khác hồ sơ', async () => {
+      await expect(recordsWith({ ...item, workflowStatus: 'REJECTED' }, 0).assertCoverage([item], noEvidence))
+        .rejects.toThrow(/changed=1\./);
+    });
+
+    it('vẫn từ chối khi số minh chứng trong bảng khác snapshot', async () => {
+      await expect(recordsWith(item, 3).assertCoverage([item], noEvidence)).rejects.toThrow(/changed=1\./);
+    });
+  });
+
   describe('vân tay không phụ thuộc thứ tự khóa', () => {
     // JSONB sắp khóa theo độ dài rồi theo chữ cái, nên cùng một hồ sơ đọc từ database có thứ tự khóa khác với bản trong bộ nhớ.
-    const reverseKeys = (value: unknown): unknown => {
-      if (Array.isArray(value)) return value.map(reverseKeys);
-      if (value && typeof value === 'object') {
-        return Object.fromEntries(Object.entries(value as Record<string, unknown>).reverse().map(([key, inner]) => [key, reverseKeys(inner)]));
-      }
-      return value;
-    };
     const rich = finding({
       id: 'rich',
       evidences: [{ id: 'e1', fileName: 'a.pdf', status: 'AVAILABLE' }, { id: 'e2', fileName: 'b.pdf', status: 'AVAILABLE' }] as Finding['evidences'],

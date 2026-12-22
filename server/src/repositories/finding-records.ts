@@ -62,41 +62,34 @@ export function decodeFindingListCursor(value: string): FindingListCursor {
   }
 }
 
-/**
- * JSON với khóa đối tượng được sắp theo thứ tự cố định ở mọi cấp. Mảng giữ nguyên thứ tự phần tử.
- * Quy tắc bỏ qua `undefined`, hàm và symbol giống `JSON.stringify`, nên hai bản có cùng nội dung JSON
- * luôn cho cùng một chuỗi, bất kể khóa được dựng theo thứ tự nào.
- */
-function canonicalJson(value: unknown): string {
-  if (value === null || typeof value !== 'object') return JSON.stringify(value) ?? 'null';
-  const withToJson = value as { toJSON?: () => unknown };
-  if (typeof withToJson.toJSON === 'function') return canonicalJson(withToJson.toJSON());
-  if (Array.isArray(value)) {
-    return `[${value.map(item => (item === undefined || typeof item === 'function' || typeof item === 'symbol' ? 'null' : canonicalJson(item))).join(',')}]`;
-  }
+/** Thứ tự khóa của JSONB: khóa ngắn đứng trước (đếm theo byte UTF-8), cùng độ dài thì so từng byte. */
+function compareJsonbKeys(left: string, right: string): number {
+  const leftBytes = Buffer.from(left);
+  const rightBytes = Buffer.from(right);
+  return leftBytes.length - rightBytes.length || Buffer.compare(leftBytes, rightBytes);
+}
+
+/** Bản sao của giá trị với khóa đối tượng xếp như JSONB ở mọi cấp. Mảng giữ nguyên thứ tự phần tử. */
+function inJsonbKeyOrder(value: unknown): unknown {
+  if (value === null || typeof value !== 'object') return value;
+  const { toJSON } = value as { toJSON?: () => unknown };
+  if (typeof toJSON === 'function') return inJsonbKeyOrder(toJSON.call(value));
+  if (Array.isArray(value)) return value.map(inJsonbKeyOrder);
   const record = value as Record<string, unknown>;
-  const parts: string[] = [];
-  for (const key of Object.keys(record).sort()) {
-    const inner = record[key];
-    if (inner === undefined || typeof inner === 'function' || typeof inner === 'symbol') continue;
-    parts.push(`${JSON.stringify(key)}:${canonicalJson(inner)}`);
-  }
-  return `{${parts.join(',')}}`;
+  return Object.fromEntries(Object.keys(record).sort(compareJsonbKeys).map(key => [key, inJsonbKeyOrder(record[key])]));
 }
 
 /**
  * Vân tay nội dung của một hồ sơ. `evidenceCount` nằm trong vân tay vì nó là cột phẳng của bảng:
  * thêm hay thu hồi một minh chứng phải làm dòng đó được ghi lại, dù bản thân hồ sơ không đổi.
  *
- * Băm JSON chuẩn tắc chứ không phải `JSON.stringify` thẳng: JSONB sắp khóa theo độ dài rồi theo chữ cái,
- * nên cùng một hồ sơ đọc từ database có thứ tự khóa khác bản trong bộ nhớ. Vân tay phụ thuộc thứ tự khóa
- * thì hồ sơ nào vừa được ghi cũng bị coi là lệch khi đọc lại, và `assertCoverage` từ chối khởi động.
- * Đổi cách băm làm mọi vân tay đã lưu khác đi, nên sau lần triển khai này cần chạy lại
- * `npm run db:backfill:finding-records` trước khi bật hoặc giữ `FINDINGS_READ_PATH=sql`.
+ * Khóa được xếp theo thứ tự của JSONB trước khi băm, nên vân tay như nhau dù hồ sơ được dựng trong bộ nhớ hay đọc
+ * từ database. Bản phát hành trước băm `JSON.stringify` của hồ sơ đọc từ database, tức là cùng một chuỗi.
+ * Nhờ vậy nâng cấp hoặc quay lại bản đó không cần chạy lại backfill.
  */
 export function findingContentHash(finding: Finding, evidenceCount: number): string {
   return crypto.createHash('sha256')
-    .update(canonicalJson(finding))
+    .update(JSON.stringify(inJsonbKeyOrder(finding)))
     .update(`|evidence:${evidenceCount}`)
     .digest('hex');
 }
@@ -266,6 +259,26 @@ export class PostgresFindingRecords {
     return new Map(result.rows.map(row => [String(row.finding_id), String(row.content_hash)]));
   }
 
+  /**
+   * Vân tay lưu sẵn có thể được tính theo cách khác: bản phát hành trước băm theo thứ tự khóa lúc ghi.
+   * Trước khi kết luận là lệch, băm lại chính nội dung đang nằm trong bảng rồi so với snapshot.
+   */
+  private async contentMismatches(
+    client: PostgresClientLike,
+    ids: readonly string[],
+    expected: ReadonlyMap<string, string>,
+  ): Promise<string[]> {
+    if (ids.length === 0) return [];
+    const result = await client.query(
+      'SELECT finding_id, payload, evidence_count FROM finding_records WHERE finding_id = ANY($1::text[])',
+      [ids],
+    );
+    const matching = new Set(result.rows
+      .filter(row => findingContentHash(row.payload as Finding, Number(row.evidence_count)) === expected.get(String(row.finding_id)))
+      .map(row => String(row.finding_id)));
+    return ids.filter(id => !matching.has(id));
+  }
+
   private async upsertBatch(
     client: PostgresClientLike,
     batch: readonly Finding[],
@@ -327,7 +340,8 @@ export class PostgresFindingRecords {
       const actual = await this.loadHashes(client);
       const missing = [...expected.keys()].filter(id => !actual.has(id));
       const stale = [...actual.keys()].filter(id => !expected.has(id));
-      const changed = [...expected.keys()].filter(id => actual.get(id) !== expected.get(id) && actual.has(id));
+      const differing = [...expected.keys()].filter(id => actual.has(id) && actual.get(id) !== expected.get(id));
+      const changed = await this.contentMismatches(client, differing, expected);
       if (missing.length === 0 && stale.length === 0 && changed.length === 0) return;
 
       throw new Error(

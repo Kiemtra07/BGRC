@@ -46,14 +46,13 @@ Số lượng snapshot ở câu đầu không phải số hồ sơ; số hồ s�
 tra trong ứng dụng. Nếu có cảnh báo `FINDING_RECORDS_NOT_BACKFILLED`, giữ cờ đọc ở `memory`, sửa
 nguồn/bảng chiếu rồi chạy lại dry-run.
 
-## Nâng cấp cách băm nội dung (một lần)
+## Vân tay nội dung và thứ tự khóa
 
-Content hash trước đây băm `JSON.stringify` thẳng, phụ thuộc thứ tự khóa. JSONB sắp khóa theo độ dài rồi theo chữ cái, còn hồ sơ vừa tạo hoặc vừa sửa trong bộ nhớ giữ thứ tự lúc dựng, nên hồ sơ nào vừa được ghi cũng bị coi là lệch khi đọc lại. Với `FINDINGS_READ_PATH=sql`, `assertCoverage` so cùng loại vân tay nên có thể từ chối khởi động sau lần khởi động lại đầu tiên có hồ sơ mới ghi. Cách băm mới dùng JSON chuẩn tắc (khóa được sắp ở mọi cấp), nên mọi vân tay đã lưu đều khác đi.
+Vân tay được băm sau khi xếp khóa theo thứ tự của JSONB (khóa ngắn trước, cùng độ dài thì theo byte). Với hồ sơ đọc từ database, chuỗi băm trùng `JSON.stringify` mà bản phát hành trước đã lưu. Nâng cấp hay quay lại bản đó đều không cần backfill.
 
-Sau khi triển khai bản có cách băm mới:
+Bản phát hành trước băm theo thứ tự khóa lúc ghi, nên hồ sơ tạo hoặc sửa sau lần backfill có thể mang vân tay khác dù nội dung đúng. Ở bản đó, instance khởi động lại với `FINDINGS_READ_PATH=sql` sẽ dừng bằng `FINDING_RECORDS_NOT_BACKFILLED`. Bản hiện tại băm lại nội dung dòng trước khi kết luận, nên chỉ dừng khi nội dung khác thật.
 
-1. Chạy `npm run db:backfill:finding-records` rồi `npm run db:verify:finding-records` trước khi bật hoặc giữ `FINDINGS_READ_PATH=sql`. Nếu quên, startup dừng với `FINDING_RECORDS_NOT_BACKFILLED` và `changed` bằng gần như toàn bộ số hồ sơ.
-2. Nếu `FINDINGS_READ_PATH` đang là `memory` thì không có gì dừng lại. Lần ghi snapshot đầu tiên sau triển khai tự ghi lại toàn bộ bảng chiếu, một lần, nên lệnh đó chậm hơn bình thường (khoảng 7 giây ở 20.000 hồ sơ trên PostgreSQL cục bộ).
+Ngày 22/12/2026 một bản đổi cách băm sang sắp khóa theo chữ cái đã được triển khai mà chưa backfill: mọi yêu cầu API trả 500 với `changed=21`, phải revert. Test `tests/unit/finding-records.test.ts` giữ vân tay khớp với bản đã lưu.
 
 ## Ghi bản chiếu cùng giao dịch (`FINDINGS_WRITE_PATH`)
 

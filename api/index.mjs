@@ -6296,24 +6296,21 @@ function decodeFindingListCursor(value) {
     throw new Error("INVALID_FINDING_CURSOR");
   }
 }
-function canonicalJson2(value) {
-  if (value === null || typeof value !== "object") return JSON.stringify(value) ?? "null";
-  const withToJson = value;
-  if (typeof withToJson.toJSON === "function") return canonicalJson2(withToJson.toJSON());
-  if (Array.isArray(value)) {
-    return `[${value.map((item) => item === void 0 || typeof item === "function" || typeof item === "symbol" ? "null" : canonicalJson2(item)).join(",")}]`;
-  }
+function compareJsonbKeys(left, right) {
+  const leftBytes = Buffer.from(left);
+  const rightBytes = Buffer.from(right);
+  return leftBytes.length - rightBytes.length || Buffer.compare(leftBytes, rightBytes);
+}
+function inJsonbKeyOrder(value) {
+  if (value === null || typeof value !== "object") return value;
+  const { toJSON } = value;
+  if (typeof toJSON === "function") return inJsonbKeyOrder(toJSON.call(value));
+  if (Array.isArray(value)) return value.map(inJsonbKeyOrder);
   const record = value;
-  const parts = [];
-  for (const key of Object.keys(record).sort()) {
-    const inner = record[key];
-    if (inner === void 0 || typeof inner === "function" || typeof inner === "symbol") continue;
-    parts.push(`${JSON.stringify(key)}:${canonicalJson2(inner)}`);
-  }
-  return `{${parts.join(",")}}`;
+  return Object.fromEntries(Object.keys(record).sort(compareJsonbKeys).map((key) => [key, inJsonbKeyOrder(record[key])]));
 }
 function findingContentHash(finding, evidenceCount) {
-  return crypto11.createHash("sha256").update(canonicalJson2(finding)).update(`|evidence:${evidenceCount}`).digest("hex");
+  return crypto11.createHash("sha256").update(JSON.stringify(inJsonbKeyOrder(finding))).update(`|evidence:${evidenceCount}`).digest("hex");
 }
 function rowValues(finding, evidenceCount, hash, sourceRevision) {
   return [
@@ -6547,6 +6544,19 @@ var init_finding_records = __esm({
         const result = await client.query("SELECT finding_id, content_hash FROM finding_records");
         return new Map(result.rows.map((row) => [String(row.finding_id), String(row.content_hash)]));
       }
+      /**
+       * Vân tay lưu sẵn có thể được tính theo cách khác: bản phát hành trước băm theo thứ tự khóa lúc ghi.
+       * Trước khi kết luận là lệch, băm lại chính nội dung đang nằm trong bảng rồi so với snapshot.
+       */
+      async contentMismatches(client, ids, expected) {
+        if (ids.length === 0) return [];
+        const result = await client.query(
+          "SELECT finding_id, payload, evidence_count FROM finding_records WHERE finding_id = ANY($1::text[])",
+          [ids]
+        );
+        const matching = new Set(result.rows.filter((row) => findingContentHash(row.payload, Number(row.evidence_count)) === expected.get(String(row.finding_id))).map((row) => String(row.finding_id)));
+        return ids.filter((id) => !matching.has(id));
+      }
       async upsertBatch(client, batch, evidenceCountById, hashes, sourceRevision) {
         if (batch.length === 0) return;
         const params = [];
@@ -6593,7 +6603,8 @@ var init_finding_records = __esm({
           const actual = await this.loadHashes(client);
           const missing2 = [...expected.keys()].filter((id) => !actual.has(id));
           const stale = [...actual.keys()].filter((id) => !expected.has(id));
-          const changed = [...expected.keys()].filter((id) => actual.get(id) !== expected.get(id) && actual.has(id));
+          const differing = [...expected.keys()].filter((id) => actual.has(id) && actual.get(id) !== expected.get(id));
+          const changed = await this.contentMismatches(client, differing, expected);
           if (missing2.length === 0 && stale.length === 0 && changed.length === 0) return;
           throw new Error(
             `FINDING_RECORDS_NOT_BACKFILLED \u2014 b\u1EA3ng finding_records ch\u01B0a kh\u1EDBp snapshot. missing=${missing2.length}; stale=${stale.length}; changed=${changed.length}. Ch\u1EA1y \`npm run db:backfill:finding-records:dry-run\`, \u0111\u1ED1i chi\u1EBFu s\u1ED1 l\u01B0\u1EE3ng, r\u1ED3i m\u1EDBi backfill.`
