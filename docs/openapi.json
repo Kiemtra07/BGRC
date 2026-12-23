@@ -69,6 +69,9 @@
       "name": "reports"
     },
     {
+      "name": "sync"
+    },
+    {
       "name": "workspace"
     }
   ],
@@ -10834,6 +10837,769 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ReportSummary"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/api/v1/sync/snapshot": {
+      "get": {
+        "operationId": "getSyncSnapshot",
+        "tags": [
+          "sync"
+        ],
+        "summary": "GET /api/v1/sync/snapshot",
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": 500,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Thành công.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "schema": {
+                          "type": "number"
+                        },
+                        "takenAt": {
+                          "type": "string"
+                        },
+                        "total": {
+                          "type": "number"
+                        },
+                        "items": {
+                          "type": "array",
+                          "items": {}
+                        },
+                        "next": {
+                          "anyOf": [
+                            {
+                              "type": "null"
+                            },
+                            {
+                              "type": "string"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "schema",
+                        "takenAt",
+                        "total",
+                        "items",
+                        "next"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "me": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "$ref": "#/components/schemas/UserProfile"
+                            }
+                          },
+                          "required": [
+                            "user"
+                          ]
+                        },
+                        "bootstrap": {
+                          "type": "object",
+                          "properties": {
+                            "channels": {
+                              "type": "array",
+                              "items": {
+                                "$ref": "#/components/schemas/ReportChannel"
+                              }
+                            },
+                            "campaigns": {
+                              "type": "array",
+                              "items": {
+                                "$ref": "#/components/schemas/AuditCampaign"
+                              }
+                            },
+                            "branches": {
+                              "type": "array",
+                              "items": {
+                                "$ref": "#/components/schemas/OrgUnit"
+                              }
+                            },
+                            "summary": {
+                              "$ref": "#/components/schemas/DashboardSummary"
+                            },
+                            "work": {
+                              "type": "object",
+                              "properties": {
+                                "actionable": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "isFollowing": {
+                                        "type": "boolean"
+                                      },
+                                      "id": {
+                                        "type": "string"
+                                      },
+                                      "campaignId": {
+                                        "type": "string"
+                                      },
+                                      "channelId": {
+                                        "type": "string"
+                                      },
+                                      "channelCode": {
+                                        "type": "string"
+                                      },
+                                      "channelName": {
+                                        "type": "string"
+                                      },
+                                      "channelVersionId": {
+                                        "type": "string"
+                                      },
+                                      "workflowVersionId": {
+                                        "type": "string"
+                                      },
+                                      "slaPolicyVersionId": {
+                                        "type": "string"
+                                      },
+                                      "cif": {
+                                        "type": "string"
+                                      },
+                                      "customerName": {
+                                        "type": "string"
+                                      },
+                                      "clusterName": {
+                                        "type": "string"
+                                      },
+                                      "branchCode": {
+                                        "type": "string"
+                                      },
+                                      "branchName": {
+                                        "type": "string"
+                                      },
+                                      "department": {
+                                        "type": "string"
+                                      },
+                                      "decisionNo": {
+                                        "type": "string"
+                                      },
+                                      "auditDate": {
+                                        "type": "string"
+                                      },
+                                      "inspectorName": {
+                                        "type": "string"
+                                      },
+                                      "creditBalance": {
+                                        "type": "number"
+                                      },
+                                      "loanGroup": {
+                                        "type": "string"
+                                      },
+                                      "collateralValue": {
+                                        "type": "number"
+                                      },
+                                      "loanPurpose": {
+                                        "type": "string"
+                                      },
+                                      "officerName": {
+                                        "type": "string"
+                                      },
+                                      "deptHeadName": {
+                                        "type": "string"
+                                      },
+                                      "errorCode": {
+                                        "type": "string"
+                                      },
+                                      "errorGroup": {
+                                        "type": "string"
+                                      },
+                                      "errorTitle": {
+                                        "type": "string"
+                                      },
+                                      "description": {
+                                        "type": "string"
+                                      },
+                                      "quantity": {
+                                        "type": "number"
+                                      },
+                                      "exposureAmount": {
+                                        "type": "number"
+                                      },
+                                      "inspectionTeamCode": {
+                                        "type": "string"
+                                      },
+                                      "sourceRecordCode": {
+                                        "type": "string"
+                                      },
+                                      "businessLine": {
+                                        "type": "string",
+                                        "enum": [
+                                          "TIN_DUNG",
+                                          "PHI_TIN_DUNG"
+                                        ]
+                                      },
+                                      "riskLevel": {
+                                        "type": "string",
+                                        "enum": [
+                                          "CAO",
+                                          "TRUNG_BINH",
+                                          "THAP"
+                                        ]
+                                      },
+                                      "penaltyProposalCode": {
+                                        "type": "string"
+                                      },
+                                      "referenceDocument": {
+                                        "type": "string"
+                                      },
+                                      "importBatchId": {
+                                        "type": "string"
+                                      },
+                                      "importedByUserId": {
+                                        "type": "string"
+                                      },
+                                      "importedByName": {
+                                        "type": "string"
+                                      },
+                                      "importedAt": {
+                                        "type": "string"
+                                      },
+                                      "importSourceType": {
+                                        "type": "string",
+                                        "enum": [
+                                          "DOCX",
+                                          "PDF",
+                                          "EXCEL_IMPORT",
+                                          "WEB_FORM",
+                                          "XLSX",
+                                          "ZIP_XLSX",
+                                          "CLIPBOARD",
+                                          "API_BULK"
+                                        ]
+                                      },
+                                      "importSourceFileName": {
+                                        "type": "string"
+                                      },
+                                      "workflowStatus": {
+                                        "$ref": "#/components/schemas/WorkflowStatus"
+                                      },
+                                      "slaStatus": {
+                                        "$ref": "#/components/schemas/SlaStatus"
+                                      },
+                                      "version": {
+                                        "type": "number"
+                                      },
+                                      "deadlineDate": {
+                                        "type": "string"
+                                      },
+                                      "isOverdue": {
+                                        "type": "boolean"
+                                      },
+                                      "resolutionNotes": {
+                                        "type": "string"
+                                      },
+                                      "rejectedFromStage": {
+                                        "type": "string"
+                                      },
+                                      "rejectionReason": {
+                                        "type": "string"
+                                      },
+                                      "rejectedByUserName": {
+                                        "type": "string"
+                                      },
+                                      "rejectedAt": {
+                                        "type": "string"
+                                      },
+                                      "approvalRoute": {
+                                        "$ref": "#/components/schemas/FindingApprovalRoute"
+                                      },
+                                      "routeWorkflowType": {
+                                        "type": "string",
+                                        "enum": [
+                                          "ONE_TIER",
+                                          "TWO_TIER",
+                                          "THREE_TIER"
+                                        ]
+                                      },
+                                      "isSpecialCase": {
+                                        "type": "boolean"
+                                      },
+                                      "dynamicPayload": {
+                                        "type": "object",
+                                        "additionalProperties": {}
+                                      },
+                                      "evidenceRequired": {
+                                        "type": "boolean"
+                                      },
+                                      "presentationMode": {
+                                        "type": "string",
+                                        "enum": [
+                                          "CASE_REVIEW",
+                                          "EXCEL_GRID",
+                                          "FORM_ONLY"
+                                        ]
+                                      },
+                                      "allowedActions": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string",
+                                          "enum": [
+                                            "SUBMIT_BRANCH",
+                                            "BRANCH_CONTROL_APPROVE",
+                                            "BRANCH_CONTROL_REJECT",
+                                            "BRANCH_LEADER_APPROVE",
+                                            "BRANCH_LEADER_REJECT",
+                                            "INTERNAL_WAIVE",
+                                            "INTERNAL_REJECT"
+                                          ]
+                                        }
+                                      },
+                                      "evidenceCount": {
+                                        "type": "number"
+                                      },
+                                      "evidences": {
+                                        "type": "array",
+                                        "items": {
+                                          "$ref": "#/components/schemas/EvidenceObject"
+                                        }
+                                      },
+                                      "history": {
+                                        "type": "array",
+                                        "items": {
+                                          "$ref": "#/components/schemas/WorkflowEvent"
+                                        }
+                                      },
+                                      "subItems": {
+                                        "type": "array",
+                                        "items": {
+                                          "$ref": "#/components/schemas/FindingSubItem"
+                                        }
+                                      },
+                                      "createdAt": {
+                                        "type": "string"
+                                      },
+                                      "updatedAt": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "isFollowing",
+                                      "id",
+                                      "channelId",
+                                      "channelCode",
+                                      "channelName",
+                                      "channelVersionId",
+                                      "workflowVersionId",
+                                      "slaPolicyVersionId",
+                                      "cif",
+                                      "customerName",
+                                      "clusterName",
+                                      "branchCode",
+                                      "branchName",
+                                      "creditBalance",
+                                      "errorCode",
+                                      "errorTitle",
+                                      "description",
+                                      "quantity",
+                                      "exposureAmount",
+                                      "workflowStatus",
+                                      "slaStatus",
+                                      "version",
+                                      "deadlineDate",
+                                      "isOverdue",
+                                      "allowedActions",
+                                      "evidenceCount",
+                                      "createdAt",
+                                      "updatedAt"
+                                    ]
+                                  }
+                                },
+                                "following": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "isFollowing": {
+                                        "type": "boolean"
+                                      },
+                                      "id": {
+                                        "type": "string"
+                                      },
+                                      "campaignId": {
+                                        "type": "string"
+                                      },
+                                      "channelId": {
+                                        "type": "string"
+                                      },
+                                      "channelCode": {
+                                        "type": "string"
+                                      },
+                                      "channelName": {
+                                        "type": "string"
+                                      },
+                                      "channelVersionId": {
+                                        "type": "string"
+                                      },
+                                      "workflowVersionId": {
+                                        "type": "string"
+                                      },
+                                      "slaPolicyVersionId": {
+                                        "type": "string"
+                                      },
+                                      "cif": {
+                                        "type": "string"
+                                      },
+                                      "customerName": {
+                                        "type": "string"
+                                      },
+                                      "clusterName": {
+                                        "type": "string"
+                                      },
+                                      "branchCode": {
+                                        "type": "string"
+                                      },
+                                      "branchName": {
+                                        "type": "string"
+                                      },
+                                      "department": {
+                                        "type": "string"
+                                      },
+                                      "decisionNo": {
+                                        "type": "string"
+                                      },
+                                      "auditDate": {
+                                        "type": "string"
+                                      },
+                                      "inspectorName": {
+                                        "type": "string"
+                                      },
+                                      "creditBalance": {
+                                        "type": "number"
+                                      },
+                                      "loanGroup": {
+                                        "type": "string"
+                                      },
+                                      "collateralValue": {
+                                        "type": "number"
+                                      },
+                                      "loanPurpose": {
+                                        "type": "string"
+                                      },
+                                      "officerName": {
+                                        "type": "string"
+                                      },
+                                      "deptHeadName": {
+                                        "type": "string"
+                                      },
+                                      "errorCode": {
+                                        "type": "string"
+                                      },
+                                      "errorGroup": {
+                                        "type": "string"
+                                      },
+                                      "errorTitle": {
+                                        "type": "string"
+                                      },
+                                      "description": {
+                                        "type": "string"
+                                      },
+                                      "quantity": {
+                                        "type": "number"
+                                      },
+                                      "exposureAmount": {
+                                        "type": "number"
+                                      },
+                                      "inspectionTeamCode": {
+                                        "type": "string"
+                                      },
+                                      "sourceRecordCode": {
+                                        "type": "string"
+                                      },
+                                      "businessLine": {
+                                        "type": "string",
+                                        "enum": [
+                                          "TIN_DUNG",
+                                          "PHI_TIN_DUNG"
+                                        ]
+                                      },
+                                      "riskLevel": {
+                                        "type": "string",
+                                        "enum": [
+                                          "CAO",
+                                          "TRUNG_BINH",
+                                          "THAP"
+                                        ]
+                                      },
+                                      "penaltyProposalCode": {
+                                        "type": "string"
+                                      },
+                                      "referenceDocument": {
+                                        "type": "string"
+                                      },
+                                      "importBatchId": {
+                                        "type": "string"
+                                      },
+                                      "importedByUserId": {
+                                        "type": "string"
+                                      },
+                                      "importedByName": {
+                                        "type": "string"
+                                      },
+                                      "importedAt": {
+                                        "type": "string"
+                                      },
+                                      "importSourceType": {
+                                        "type": "string",
+                                        "enum": [
+                                          "DOCX",
+                                          "PDF",
+                                          "EXCEL_IMPORT",
+                                          "WEB_FORM",
+                                          "XLSX",
+                                          "ZIP_XLSX",
+                                          "CLIPBOARD",
+                                          "API_BULK"
+                                        ]
+                                      },
+                                      "importSourceFileName": {
+                                        "type": "string"
+                                      },
+                                      "workflowStatus": {
+                                        "$ref": "#/components/schemas/WorkflowStatus"
+                                      },
+                                      "slaStatus": {
+                                        "$ref": "#/components/schemas/SlaStatus"
+                                      },
+                                      "version": {
+                                        "type": "number"
+                                      },
+                                      "deadlineDate": {
+                                        "type": "string"
+                                      },
+                                      "isOverdue": {
+                                        "type": "boolean"
+                                      },
+                                      "resolutionNotes": {
+                                        "type": "string"
+                                      },
+                                      "rejectedFromStage": {
+                                        "type": "string"
+                                      },
+                                      "rejectionReason": {
+                                        "type": "string"
+                                      },
+                                      "rejectedByUserName": {
+                                        "type": "string"
+                                      },
+                                      "rejectedAt": {
+                                        "type": "string"
+                                      },
+                                      "approvalRoute": {
+                                        "$ref": "#/components/schemas/FindingApprovalRoute"
+                                      },
+                                      "routeWorkflowType": {
+                                        "type": "string",
+                                        "enum": [
+                                          "ONE_TIER",
+                                          "TWO_TIER",
+                                          "THREE_TIER"
+                                        ]
+                                      },
+                                      "isSpecialCase": {
+                                        "type": "boolean"
+                                      },
+                                      "dynamicPayload": {
+                                        "type": "object",
+                                        "additionalProperties": {}
+                                      },
+                                      "evidenceRequired": {
+                                        "type": "boolean"
+                                      },
+                                      "presentationMode": {
+                                        "type": "string",
+                                        "enum": [
+                                          "CASE_REVIEW",
+                                          "EXCEL_GRID",
+                                          "FORM_ONLY"
+                                        ]
+                                      },
+                                      "allowedActions": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string",
+                                          "enum": [
+                                            "SUBMIT_BRANCH",
+                                            "BRANCH_CONTROL_APPROVE",
+                                            "BRANCH_CONTROL_REJECT",
+                                            "BRANCH_LEADER_APPROVE",
+                                            "BRANCH_LEADER_REJECT",
+                                            "INTERNAL_WAIVE",
+                                            "INTERNAL_REJECT"
+                                          ]
+                                        }
+                                      },
+                                      "evidenceCount": {
+                                        "type": "number"
+                                      },
+                                      "evidences": {
+                                        "type": "array",
+                                        "items": {
+                                          "$ref": "#/components/schemas/EvidenceObject"
+                                        }
+                                      },
+                                      "history": {
+                                        "type": "array",
+                                        "items": {
+                                          "$ref": "#/components/schemas/WorkflowEvent"
+                                        }
+                                      },
+                                      "subItems": {
+                                        "type": "array",
+                                        "items": {
+                                          "$ref": "#/components/schemas/FindingSubItem"
+                                        }
+                                      },
+                                      "createdAt": {
+                                        "type": "string"
+                                      },
+                                      "updatedAt": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "isFollowing",
+                                      "id",
+                                      "channelId",
+                                      "channelCode",
+                                      "channelName",
+                                      "channelVersionId",
+                                      "workflowVersionId",
+                                      "slaPolicyVersionId",
+                                      "cif",
+                                      "customerName",
+                                      "clusterName",
+                                      "branchCode",
+                                      "branchName",
+                                      "creditBalance",
+                                      "errorCode",
+                                      "errorTitle",
+                                      "description",
+                                      "quantity",
+                                      "exposureAmount",
+                                      "workflowStatus",
+                                      "slaStatus",
+                                      "version",
+                                      "deadlineDate",
+                                      "isOverdue",
+                                      "allowedActions",
+                                      "evidenceCount",
+                                      "createdAt",
+                                      "updatedAt"
+                                    ]
+                                  }
+                                },
+                                "accepted": {
+                                  "type": "array",
+                                  "items": {
+                                    "$ref": "#/components/schemas/WorkspaceTarget"
+                                  }
+                                },
+                                "watchTargets": {
+                                  "type": "array",
+                                  "items": {
+                                    "$ref": "#/components/schemas/WorkspaceTarget"
+                                  }
+                                }
+                              },
+                              "required": [
+                                "actionable",
+                                "following",
+                                "accepted",
+                                "watchTargets"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "channels",
+                            "campaigns",
+                            "branches",
+                            "summary",
+                            "work"
+                          ]
+                        },
+                        "schema": {
+                          "type": "number"
+                        },
+                        "takenAt": {
+                          "type": "string"
+                        },
+                        "total": {
+                          "type": "number"
+                        },
+                        "items": {
+                          "type": "array",
+                          "items": {}
+                        },
+                        "next": {
+                          "anyOf": [
+                            {
+                              "type": "null"
+                            },
+                            {
+                              "type": "string"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "me",
+                        "bootstrap",
+                        "schema",
+                        "takenAt",
+                        "total",
+                        "items",
+                        "next"
+                      ]
+                    }
+                  ]
                 }
               }
             }

@@ -10,7 +10,7 @@ import {
 import { appState } from './state';
 import { hasFindingAccess } from '../security/access-control';
 import { HttpProblem } from '../http/problem';
-import { reportPresentationForFinding, availableEvidencesForFinding } from './finding-views';
+import { reportPresentationForFinding, availableEvidencesForFinding, visibleEvidencesForFinding } from './finding-views';
 import { workflowService } from '../modules/workflow/workflow-service';
 import crypto from 'node:crypto';
 import { canAccessCampaign } from '../modules/campaigns/campaign-service';
@@ -62,6 +62,18 @@ export function withEvidenceProjection(finding: Finding): Finding {
 /** Gắn danh sách lệnh người xem làm được vào bản trả về cho giao diện. Không ghi vào state. */
 export function withAllowedActions<T extends Finding>(finding: T, user: UserProfile) {
   return { ...finding, allowedActions: workflowService.allowedCommands(finding, user) };
+}
+
+/** Bản đầy đủ của một hồ sơ như `GET /findings/:id` trả, dùng chung với bản chụp đồng bộ để hai nơi không lệch. */
+export function findingDetailFor(finding: Finding, user: UserProfile) {
+  return {
+    ...finding,
+    ...reportPresentationForFinding(finding),
+    allowedActions: workflowService.allowedCommands(finding, user),
+    evidenceCount: availableEvidencesForFinding(finding.id).length,
+    evidences: visibleEvidencesForFinding(finding.id),
+    history: appState.workflowEvents.filter(event => event.findingId === finding.id),
+  };
 }
 
 export function validateDynamicPayload(channel: ReportChannel, dto: WebFormFindingDTO): void {

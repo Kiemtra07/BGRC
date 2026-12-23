@@ -82,6 +82,12 @@ export interface IdempotencyHeader {
   'idempotency-key'?: string;
 }
 
+/** Tham số trang của `GET /api/v1/sync/snapshot` (bản chụp dữ liệu cho ứng dụng chạy trên máy). */
+export const SyncSnapshotQuerySchema = z.object({
+  after: z.string().max(200).optional(),
+  limit: z.coerce.number().int().min(1).max(500).default(500),
+});
+
 export const PaginationQuerySchema = z.object({
   page: z.coerce.number().min(1).default(1),
   limit: z.coerce.number().min(1).max(100).default(20),

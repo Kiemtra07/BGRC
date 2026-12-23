@@ -2,6 +2,7 @@ import { FastifyRequest, FastifyInstance } from 'fastify';
 import { getCurrentUser } from '../runtime/access';
 import {
   getScopedFindingOrThrow,
+  findingDetailFor,
   withAllowedActions,
   withEvidenceProjection,
   createFindingFromDto,
@@ -178,7 +179,7 @@ function validateApproverSelections(
  * bước đúng với cấu hình ở "Luồng phê duyệt". Bước Lãnh đạo chi nhánh luôn có ở luồng ba cấp và chỉ
  * có ở luồng hai cấp khi hồ sơ có dấu sao; quy tắc này nằm ở `nextStatusAfterForward`, hàm này phải khớp.
  */
-function buildFindingApprovalRoute(finding: Finding): FindingApprovalRouteView {
+export function buildFindingApprovalRoute(finding: Finding): FindingApprovalRouteView {
   const pinnedVersion = appState.reportChannelVersions.find(version => version.id === finding.channelVersionId);
   const configuredType = configuredWorkflowTypeOf(finding);
   const workflowType = workflowTypeOf(finding);
@@ -402,19 +403,7 @@ export function registerFindingRoutes(app: FastifyInstance): void {
   // Finding by ID
   app.get('/api/v1/findings/:id', async (req: FastifyRequest<{ Params: { id: string } }>, reply) => {
     const user = getCurrentUser(req);
-    const found = getScopedFindingOrThrow(req.params.id, user);
-    
-    const findingEvidences = visibleEvidencesForFinding(found.id);
-    const findingHistory = appState.workflowEvents.filter(w => w.findingId === found.id);
-
-    return {
-      ...found,
-      ...reportPresentationForFinding(found),
-      allowedActions: workflowService.allowedCommands(found, user),
-      evidenceCount: availableEvidencesForFinding(found.id).length,
-      evidences: findingEvidences,
-      history: findingHistory,
-    };
+    return findingDetailFor(getScopedFindingOrThrow(req.params.id, user), user);
   });
 
   app.post('/api/v1/findings/:id/sub-items', async (req: FastifyRequest<{ Params: { id: string }; Body: unknown }>, reply) => {

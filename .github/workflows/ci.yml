@@ -38,6 +38,16 @@ jobs:
       - name: Bundle khớp với mã nguồn
         run: git diff --exit-code -- api/index.mjs
 
+  # Lõi của ứng dụng trên máy, gồm bộ so sánh câu trả lời với web. Phần giao diện cửa sổ và phần gọi
+  # Windows chỉ build được trên Windows nên không chạy ở đây.
+  desktop-core:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo test --locked -p remote -p local
+        working-directory: desktop
+
   dependency-audit:
     runs-on: ubuntu-latest
     timeout-minutes: 10

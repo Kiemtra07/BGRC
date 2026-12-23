@@ -22,6 +22,7 @@ import { registerReportRoutes } from './routes/reports';
 import { registerAdminUserRoutes } from './routes/admin-users';
 import { registerFindingRoutes } from './routes/findings';
 import { registerAuthRoutes } from './routes/auth';
+import { registerSyncRoutes } from './routes/sync';
 import { app } from './runtime/app-instance';
 import { findingRecords, findingsReadPath } from './runtime/ledgers';
 import { internalOutboxPath, internalSlaPath } from './runtime/request-security';
@@ -90,6 +91,7 @@ registerImportRoutes(app);
 registerInternalRoutes(app);
 registerEvidenceRoutes(app);
 registerDashboardRoutes(app);
+registerSyncRoutes(app);
 registerReportRoutes(app);
 
 // Start listening if run directly

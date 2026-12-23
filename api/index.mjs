@@ -249,7 +249,7 @@ var init_user_drafts = __esm({
 
 // shared/contracts/common.ts
 import { z as z2 } from "zod";
-var RISK_LEVELS, BUSINESS_LINES, riskLevelLabels, businessLineLabels, PaginationQuerySchema;
+var RISK_LEVELS, BUSINESS_LINES, riskLevelLabels, businessLineLabels, SyncSnapshotQuerySchema, PaginationQuerySchema;
 var init_common = __esm({
   "shared/contracts/common.ts"() {
     "use strict";
@@ -264,6 +264,10 @@ var init_common = __esm({
       TIN_DUNG: "T\xEDn d\u1EE5ng",
       PHI_TIN_DUNG: "Phi t\xEDn d\u1EE5ng"
     };
+    SyncSnapshotQuerySchema = z2.object({
+      after: z2.string().max(200).optional(),
+      limit: z2.coerce.number().int().min(1).max(500).default(500)
+    });
     PaginationQuerySchema = z2.object({
       page: z2.coerce.number().min(1).default(1),
       limit: z2.coerce.number().min(1).max(100).default(20),
@@ -5510,6 +5514,16 @@ function withEvidenceProjection(finding) {
 function withAllowedActions(finding, user) {
   return { ...finding, allowedActions: workflowService.allowedCommands(finding, user) };
 }
+function findingDetailFor(finding, user) {
+  return {
+    ...finding,
+    ...reportPresentationForFinding(finding),
+    allowedActions: workflowService.allowedCommands(finding, user),
+    evidenceCount: availableEvidencesForFinding(finding.id).length,
+    evidences: visibleEvidencesForFinding(finding.id),
+    history: appState.workflowEvents.filter((event) => event.findingId === finding.id)
+  };
+}
 function validateDynamicPayload(channel, dto) {
   const payload = dto.customPayload ?? {};
   for (const field of channel.schemaConfig?.fields ?? []) {
@@ -9450,21 +9464,21 @@ var init_dashboard_summary = __esm({
 });
 
 // server/src/routes/dashboards.ts
+async function bootstrapFor(user) {
+  return {
+    channels: appState.reportChannels.filter((channel) => channel.isActive),
+    campaigns: appState.auditCampaigns.filter((campaign) => canAccessCampaign(user, campaign)),
+    branches: getScopedBranchesForUser(user),
+    summary: await getDashboardSummaryForUser(user),
+    work: getMyWorkForUser(user)
+  };
+}
 function registerDashboardRoutes(app2) {
   app2.get("/api/v1/dashboards/summary", async (req) => {
     const query = req.query ?? {};
     return getDashboardSummaryForUser(getCurrentUser(req), query);
   });
-  app2.get("/api/v1/bootstrap", async (req) => {
-    const user = getCurrentUser(req);
-    return {
-      channels: appState.reportChannels.filter((channel) => channel.isActive),
-      campaigns: appState.auditCampaigns.filter((campaign) => canAccessCampaign(user, campaign)),
-      branches: getScopedBranchesForUser(user),
-      summary: await getDashboardSummaryForUser(user),
-      work: getMyWorkForUser(user)
-    };
-  });
+  app2.get("/api/v1/bootstrap", async (req) => bootstrapFor(getCurrentUser(req)));
 }
 var init_dashboards2 = __esm({
   async "server/src/routes/dashboards.ts"() {
@@ -12270,17 +12284,7 @@ function registerFindingRoutes(app2) {
   });
   app2.get("/api/v1/findings/:id", async (req, reply) => {
     const user = getCurrentUser(req);
-    const found = getScopedFindingOrThrow(req.params.id, user);
-    const findingEvidences = visibleEvidencesForFinding(found.id);
-    const findingHistory = appState.workflowEvents.filter((w) => w.findingId === found.id);
-    return {
-      ...found,
-      ...reportPresentationForFinding(found),
-      allowedActions: workflowService.allowedCommands(found, user),
-      evidenceCount: availableEvidencesForFinding(found.id).length,
-      evidences: findingEvidences,
-      history: findingHistory
-    };
+    return findingDetailFor(getScopedFindingOrThrow(req.params.id, user), user);
   });
   app2.post("/api/v1/findings/:id/sub-items", async (req, reply) => {
     const user = getCurrentUser(req);
@@ -13569,6 +13573,49 @@ var init_auth2 = __esm({
   }
 });
 
+// server/src/routes/sync.ts
+function registerSyncRoutes(app2) {
+  app2.get("/api/v1/sync/snapshot", async (req) => {
+    const user = getCurrentUser(req);
+    const { after, limit } = SyncSnapshotQuerySchema.parse(req.query);
+    const scoped = await readScopedFindingsForAnalytics(user);
+    const ranked = scoped.map((finding, rank) => ({ finding, rank })).sort((left, right) => left.finding.id < right.finding.id ? -1 : 1);
+    const head = after ? {} : { me: { user }, bootstrap: await bootstrapFor(user) };
+    let bytes = Buffer.byteLength(JSON.stringify(head));
+    const items = [];
+    let last = "";
+    let next = null;
+    for (const { finding, rank } of ranked) {
+      if (after && finding.id <= after) continue;
+      const current = findingStore.get(finding.id) ?? finding;
+      const item = { rank, detail: findingDetailFor(current, user), approvalRoute: buildFindingApprovalRoute(current) };
+      const size = Buffer.byteLength(JSON.stringify(item));
+      if (items.length && (items.length === limit || bytes + size > PAGE_BYTES)) {
+        next = last;
+        break;
+      }
+      items.push(item);
+      bytes += size;
+      last = finding.id;
+    }
+    return { schema: 1, takenAt: (/* @__PURE__ */ new Date()).toISOString(), total: scoped.length, items, next, ...head };
+  });
+}
+var PAGE_BYTES;
+var init_sync = __esm({
+  async "server/src/routes/sync.ts"() {
+    "use strict";
+    init_contracts();
+    init_access();
+    await init_dashboard_summary();
+    init_finding_store();
+    init_finding_support();
+    await init_dashboards2();
+    await init_findings2();
+    PAGE_BYTES = 3e6;
+  }
+});
+
 // server/src/state/runtime-request-lock.ts
 function shouldHydrateRuntimeStatePerRequest(env, requestPath, method = "GET", context = {}) {
   if (env.DATA_STORE_MODE !== "postgres") return false;
@@ -14439,6 +14486,7 @@ var init_app = __esm({
     await init_admin_users();
     await init_findings2();
     await init_auth2();
+    await init_sync();
     init_app_instance();
     await init_ledgers();
     init_request_security();
@@ -14497,6 +14545,7 @@ var init_app = __esm({
     registerInternalRoutes(app);
     registerEvidenceRoutes(app);
     registerDashboardRoutes(app);
+    registerSyncRoutes(app);
     registerReportRoutes(app);
     PORT = Number(process.env.PORT) || 3001;
     if (process.argv[1] && process.argv[1].includes("app.ts")) {

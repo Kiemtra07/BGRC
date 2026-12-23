@@ -3,6 +3,7 @@ import { BarChart3, FileUp, LayoutDashboard, Settings } from 'lucide-react';
 import { UserProfile, coplusRoleLabel } from '../../../shared/contracts';
 import { userRoleLabels } from '../../content/ui-copy';
 import type { RouteSurface } from '../../lib/app-route';
+import { SyncButton } from './SyncButton';
 import { UserMenu } from './UserMenu';
 
 /** Thanh đầu trang: tên hệ thống, bốn màn chính theo quyền, và menu tài khoản. */
@@ -14,7 +15,8 @@ export const AppHeader: React.FC<{
   onNavigate: (surface: RouteSurface) => void;
   onChangePassword: () => void;
   onLogout: () => void;
-}> = ({ surface, currentUser, canImport, canConfigureCatalog, onNavigate, onChangePassword, onLogout }) => (
+  onSynced: () => Promise<unknown>;
+}> = ({ surface, currentUser, canImport, canConfigureCatalog, onNavigate, onChangePassword, onLogout, onSynced }) => (
   <header className="sticky top-0 z-40 bg-[#006b68] text-white shadow-lg shadow-teal-950/10">
     <div className="mx-auto flex min-w-0 max-w-[1480px] flex-wrap items-center gap-2 px-3 py-3 sm:px-6 lg:flex-nowrap lg:gap-4">
       <div className="flex min-w-0 shrink-0 items-center gap-3">
@@ -28,6 +30,7 @@ export const AppHeader: React.FC<{
         {canConfigureCatalog && <NavButton active={surface === 'ADMIN'} onClick={() => onNavigate('ADMIN')} icon={<Settings />} label="Cấu hình" />}
       </nav>
       <div className="ml-auto flex shrink-0 items-center gap-2">
+        <SyncButton onSynced={onSynced} />
         <UserMenu
           fullName={currentUser.fullName}
           unit={currentUser.department || currentUser.branchName || currentUser.clusterName || 'Chưa phân công'}

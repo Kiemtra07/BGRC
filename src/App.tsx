@@ -164,6 +164,15 @@ export const App: React.FC = () => {
 
   const refreshWorkQueue = async () => setWorkQueue(await api.getMyWork());
 
+  /** Ứng dụng trên máy vừa tải dữ liệu mới về: chuyên đề, thẻ số, việc và danh sách đều có thể đã đổi. */
+  const reloadAfterSync = async () => {
+    const bootstrap = await api.getBootstrap();
+    catalog.applyBootstrap(bootstrap);
+    setDashboard(bootstrap.summary);
+    setWorkQueue(bootstrap.work);
+    if (hasSearched) await runSearch(criteria);
+  };
+
   const navigateTo = (nextSurface: Surface) => {
     setSurface(nextSurface);
     setSelectedCase(null);
@@ -218,6 +227,7 @@ export const App: React.FC = () => {
         onNavigate={navigateTo}
         onChangePassword={() => setPasswordModalOpen(true)}
         onLogout={logout}
+        onSynced={() => reloadAfterSync().catch(reason => setLoadError(reason instanceof Error ? reason.message : 'Không thể tải lại dữ liệu.'))}
       />
 
       <OfflineBanner />
