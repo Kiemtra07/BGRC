@@ -75,8 +75,10 @@ export async function commitStagedFindingImport(
       continue;
     }
     seenKeys.add(key);
+    // Mã máy đặt chỉ được dùng khi chưa thuộc về hồ sơ nào; bỏ trống thì web tự đặt.
+    const id = row.clientId && !findingStore.get(row.clientId) ? row.clientId : undefined;
     imported.push(ensureFindingSubItems(normalizeFindingSpecialCase({
-      ...createFindingFromDto(parsed, user),
+      ...createFindingFromDto(parsed, user, id),
       importBatchId: batch.id,
       importedByUserId: user.id,
       importedByName: user.fullName,

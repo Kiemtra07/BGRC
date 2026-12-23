@@ -2,6 +2,7 @@
 
 mod apply;
 pub mod desktop;
+pub mod import;
 mod multipart;
 pub mod password;
 pub mod query;

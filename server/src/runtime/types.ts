@@ -106,7 +106,8 @@ export type SecurityEventType =
   | 'ADMIN_MFA_POLICY_CHANGED'
   | 'ADMIN_GOOGLE_DRIVE_CONNECTED'
   | 'DATA_REPORT_EXPORTED'
-  | 'DATA_EVIDENCE_DOWNLOADED';
+  | 'DATA_EVIDENCE_DOWNLOADED'
+  | 'OFFLINE_ACTION_SYNCED';
 
 export interface SecurityEvent {
   id: string;

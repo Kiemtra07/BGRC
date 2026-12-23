@@ -941,7 +941,12 @@ var init_sla = __esm({
 
 // shared/contracts/ingestion.ts
 import { z as z11 } from "zod";
-var CalendarDateSchema, WebFormFindingSchema, BulkFindingImportSchema, StageFindingImportSchema, CommitStagedFindingImportSchema, ScheduleStagedFindingImportSchema, compactIdentifier, buildFindingBusinessKey;
+function oneClientIdPerRow(value, context) {
+  if (value.clientIds && (value.clientIds.length !== value.rows.length || new Set(value.clientIds).size !== value.clientIds.length)) {
+    context.addIssue({ code: z11.ZodIssueCode.custom, path: ["clientIds"], message: "M\u1ED7i d\xF2ng c\u1EA7n \u0111\xFAng m\u1ED9t m\xE3 h\u1ED3 s\u01A1 ri\xEAng." });
+  }
+}
+var CalendarDateSchema, WebFormFindingSchema, clientIdsSchema, BulkFindingImportSchema, StageFindingImportSchema, CommitStagedFindingImportSchema, ScheduleStagedFindingImportSchema, compactIdentifier, buildFindingBusinessKey;
 var init_ingestion = __esm({
   "shared/contracts/ingestion.ts"() {
     "use strict";
@@ -985,12 +990,15 @@ var init_ingestion = __esm({
       inspectorName: z11.string().optional(),
       customPayload: z11.record(z11.string(), z11.any()).optional()
     });
+    clientIdsSchema = z11.array(z11.string().regex(/^find-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/)).optional();
     BulkFindingImportSchema = z11.object({
       sourceFileName: z11.string().trim().min(1).max(255),
       sourceType: z11.enum(["XLSX", "ZIP_XLSX", "CLIPBOARD", "DOCX", "PDF", "API_BULK", "WEB_FORM"]).default("API_BULK"),
       atomic: z11.boolean().optional(),
-      rows: z11.array(WebFormFindingSchema).min(1).max(5e3)
+      rows: z11.array(WebFormFindingSchema).min(1).max(5e3),
+      clientIds: clientIdsSchema
     }).superRefine((value, context) => {
+      oneClientIdPerRow(value, context);
       if (value.sourceType !== "API_BULK" && value.rows.some((row) => !row.campaignId?.trim())) {
         context.addIssue({ code: z11.ZodIssueCode.custom, path: ["rows"], message: "Chuy\xEAn \u0111\u1EC1 l\xE0 b\u1EAFt bu\u1ED9c \u0111\u1ED1i v\u1EDBi d\u1EEF li\u1EC7u nh\u1EADp t\u1EEB giao di\u1EC7n." });
       }
@@ -1001,8 +1009,9 @@ var init_ingestion = __esm({
     StageFindingImportSchema = z11.object({
       sourceFileName: z11.string().trim().min(1).max(255),
       sourceType: z11.enum(["XLSX", "ZIP_XLSX", "CLIPBOARD", "DOCX", "PDF", "API_BULK", "WEB_FORM"]).default("API_BULK"),
-      rows: z11.array(z11.record(z11.string(), z11.unknown())).min(1).max(5e3)
-    });
+      rows: z11.array(z11.record(z11.string(), z11.unknown())).min(1).max(5e3),
+      clientIds: clientIdsSchema
+    }).superRefine(oneClientIdPerRow);
     CommitStagedFindingImportSchema = z11.object({
       maxRows: z11.coerce.number().int().min(1).max(1e3).default(250),
       allowPartial: z11.boolean().default(false)
@@ -9763,8 +9772,9 @@ async function commitStagedFindingImport(batchId, user, dto, options = {}) {
       continue;
     }
     seenKeys.add(key);
+    const id = row.clientId && !findingStore.get(row.clientId) ? row.clientId : void 0;
     imported.push(ensureFindingSubItems(normalizeFindingSpecialCase({
-      ...createFindingFromDto(parsed, user),
+      ...createFindingFromDto(parsed, user, id),
       importBatchId: batch.id,
       importedByUserId: user.id,
       importedByName: user.fullName,
@@ -9888,7 +9898,10 @@ function registerImportRoutes(app2) {
     if (campaign && !canAccessCampaign(user, campaign)) throw new HttpProblem(403, "SCOPE_FORBIDDEN", "Kh\xF4ng thu\u1ED9c ph\u1EA1m vi d\u1EEF li\u1EC7u", "B\u1EA1n kh\xF4ng c\xF3 quy\u1EC1n nh\u1EADp d\u1EEF li\u1EC7u cho chuy\xEAn \u0111\u1EC1 n\xE0y.");
     const now = (/* @__PURE__ */ new Date()).toISOString();
     const batchId = `batch-${crypto21.randomUUID()}`;
-    const rows = dto.rows.map((row, index) => stagedRowForFindingImport(row, batchId, index + 1));
+    const rows = dto.rows.map((row, index) => ({
+      ...stagedRowForFindingImport(row, batchId, index + 1),
+      ...dto.clientIds ? { clientId: dto.clientIds[index] } : {}
+    }));
     const invalidRows = rows.filter((row) => !row.isValid);
     const batch = {
       id: batchId,
@@ -9999,15 +10012,17 @@ function registerImportRoutes(app2) {
     const batchId = `batch-${crypto21.randomUUID()}`;
     const now = (/* @__PURE__ */ new Date()).toISOString();
     const seenKeys = new Set(findingStore.scanAll().map((item) => buildFindingBusinessKey(item)));
-    for (const row of batch.rows) {
+    for (const [index, row] of batch.rows.entries()) {
       const key = buildFindingBusinessKey(row);
       if (seenKeys.has(key)) {
         duplicateCount += 1;
         continue;
       }
       seenKeys.add(key);
+      const asked = batch.clientIds?.[index];
+      const id = asked && !findingStore.get(asked) ? asked : void 0;
       imported.push(ensureFindingSubItems(normalizeFindingSpecialCase({
-        ...createFindingFromDto(row, user),
+        ...createFindingFromDto(row, user, id),
         importBatchId: batchId,
         importedByUserId: user.id,
         importedByName: user.fullName,
@@ -13793,6 +13808,12 @@ var init_offline_reports = __esm({
 });
 
 // server/src/routes/sync.ts
+function blankRoutes() {
+  return Object.fromEntries(appState.reportChannels.filter((channel) => channel.isActive).map((channel) => [
+    channel.id,
+    buildFindingApprovalRoute({ id: "", channelId: channel.id, channelVersionId: channel.currentVersionId, workflowStatus: "PENDING" }, [])
+  ]));
+}
 function registerSyncRoutes(app2) {
   app2.get("/api/v1/sync/snapshot", async (req) => {
     const user = getCurrentUser(req);
@@ -13803,7 +13824,8 @@ function registerSyncRoutes(app2) {
       me: { user },
       bootstrap: await bootstrapFor(user),
       catalog: hasAppCapability(user.roles, "CONFIGURE_CATALOG") ? adminCatalog() : void 0,
-      reports: offlineReportsBlock(user, scoped)
+      reports: offlineReportsBlock(user, scoped),
+      blankRoutes: blankRoutes()
     };
     let bytes = Buffer.byteLength(JSON.stringify(head));
     const items = [];
@@ -13834,6 +13856,7 @@ var init_sync = __esm({
     await init_dashboard_summary();
     init_finding_store();
     init_finding_support();
+    init_state();
     init_admin_catalog();
     await init_dashboards2();
     await init_findings2();
@@ -14083,6 +14106,40 @@ var init_hooks = __esm({
     await init_idempotency();
     init_request_security();
     isEvidenceScanCallbackPath = (path7) => /^\/api\/v1\/internal\/evidence-scans\/[^/]+\/complete$/.test(path7);
+  }
+});
+
+// server/src/runtime/offline-action-log.ts
+function registerOfflineActionLog(app2) {
+  app2.addHook("onSend", async (request, reply, payload) => {
+    const clickedAt = request.headers[HEADER];
+    if (request.method === "GET" || reply.statusCode >= 300) return payload;
+    if (typeof clickedAt !== "string" || !INSTANT.test(clickedAt) || Number.isNaN(Date.parse(clickedAt))) return payload;
+    const user = requestUsers.get(request);
+    if (!user) return payload;
+    try {
+      recordUserSecurityEvent(request, user, {
+        type: "OFFLINE_ACTION_SYNCED",
+        outcome: "SUCCESS",
+        subject: request.url.split("?")[0],
+        detail: `L\xE0m tr\xEAn m\xE1y l\xFAc ${formatDateTime(clickedAt)}, web nh\u1EADn l\xFAc ${formatDateTime(/* @__PURE__ */ new Date())}.`
+      });
+      await flushSecurityEvents();
+    } catch (error) {
+      request.log.error({ err: error }, "Kh\xF4ng ghi \u0111\u01B0\u1EE3c gi\u1EDD b\u1EA5m tr\xEAn m\xE1y v\xE0o nh\u1EADt k\xFD.");
+    }
+    return payload;
+  });
+}
+var HEADER, INSTANT;
+var init_offline_action_log = __esm({
+  async "server/src/runtime/offline-action-log.ts"() {
+    "use strict";
+    init_date_format();
+    init_access();
+    await init_persistence();
+    HEADER = "x-client-action-at";
+    INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
   }
 });
 
@@ -14720,6 +14777,7 @@ var init_app = __esm({
     await init_sla2();
     init_runtime_checks();
     await init_hooks();
+    await init_offline_action_log();
     await init_bootstrap();
     init_startup_backfill();
     init_runtime_checks();
@@ -14738,6 +14796,7 @@ var init_app = __esm({
       internalOutboxPath
     ]);
     registerRequestPipeline(app, publicPaths);
+    registerOfflineActionLog(app);
     prepareRuntimeState();
     if (findingsReadPath === "sql" && findingRecords) await findingRecords.assertReady();
     registerIdempotencyReleaseHook(app);

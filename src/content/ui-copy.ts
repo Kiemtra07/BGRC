@@ -65,5 +65,6 @@ export const securityEventLabels: Record<string, string> = {
   ADMIN_MFA_POLICY_CHANGED: 'Đổi chính sách Authenticator',
   ADMIN_GOOGLE_DRIVE_CONNECTED: 'Kết nối Google Drive',
   DATA_REPORT_EXPORTED: 'Xuất báo cáo',
+  OFFLINE_ACTION_SYNCED: 'Làm khi mất mạng',
   DATA_EVIDENCE_DOWNLOADED: 'Tải minh chứng',
 };

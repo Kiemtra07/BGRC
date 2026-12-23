@@ -11,6 +11,8 @@ use crate::vault::Vault;
 
 /// Tên mục trong kho giữ hàng đợi.
 pub const NAME: &str = "hang-doi";
+/// Đầu đường dẫn của các thao tác nhập hồ sơ.
+const IMPORTS: &str = "/api/v1/imports/findings";
 /// Đường ghi nhật ký của một lần xuất báo cáo trên máy.
 pub const EXPORT_LOG: &str = "/api/v1/reports/exports/log";
 
@@ -76,9 +78,23 @@ impl Op {
             .to_string()
     }
 
-    /// Đường dẫn dùng mã tạm do thao tác kia tạo, ví dụ `wt-cho-<mã>`.
+    /// Thao tác này đặt mã đó cho một lô hay hồ sơ nhập trên máy.
+    fn made(&self, id: &str) -> bool {
+        self.body["clientBatchId"] == id || self.body["clientIds"].as_array().is_some_and(|ids| ids.iter().any(|item| item == id))
+    }
+
+    /// Thao tác đụng tới thứ mang mã này, kể cả thứ do chính nó tạo ra mà web chưa biết.
+    fn covers(&self, id: &str) -> bool {
+        self.subject() == Some(id) || self.made(id)
+    }
+
+    /// Đường dẫn hay thân dùng thứ do thao tác kia tạo: mã tạm như `wt-cho-<mã>`, lô nhập tạm, hồ sơ
+    /// vừa nhập, hoặc chuyên đề mà lô nhập đưa hồ sơ vào.
     fn uses(&self, earlier: &Op) -> bool {
         ["cho-", "sao-"].iter().any(|mark| self.path.contains(&format!("{mark}{}", earlier.id)))
+            || earlier.body["clientBatchId"].as_str().is_some_and(|batch| self.path.contains(batch))
+            || self.finding.as_deref().is_some_and(|finding| earlier.made(finding))
+            || (self.path.starts_with(IMPORTS) && self.body["rows"][0]["campaignId"].as_str().is_some_and(|id| earlier.campaign() == Some(id)))
     }
 
     /// Chuyên đề mà thao tác đụng tới. Lệnh tạo mang mã trong thân, các lệnh sau mang mã trên đường dẫn.
@@ -179,14 +195,14 @@ impl Queue {
         self.unsent().iter().any(|(op, state)| *state == State::Waiting && !op.is_record())
     }
 
-    /// Hồ sơ hoặc chuyên đề còn thao tác chưa lên web.
+    /// Hồ sơ, chuyên đề, mẫu báo cáo hoặc lô nhập còn thao tác chưa lên web.
     pub fn holds(&self, subject: &str) -> bool {
-        self.ops.iter().any(|op| !op.sent && op.subject() == Some(subject))
+        self.ops.iter().any(|op| !op.sent && op.covers(subject))
     }
 
-    /// Hồ sơ hoặc chuyên đề có thao tác web không nhận.
+    /// Thứ mang mã này có thao tác web không nhận.
     pub fn broken(&self, subject: &str) -> bool {
-        self.ops.iter().any(|op| !op.sent && op.failure.is_some() && op.subject() == Some(subject))
+        self.ops.iter().any(|op| !op.sent && op.failure.is_some() && op.covers(subject))
     }
 
     /// Bỏ một thao tác chưa gửi và mọi thao tác sau dựa trên nó.

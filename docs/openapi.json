@@ -11666,6 +11666,12 @@
                             "scope"
                           ]
                         },
+                        "blankRoutes": {
+                          "type": "object",
+                          "additionalProperties": {
+                            "$ref": "#/components/schemas/FindingApprovalRouteView"
+                          }
+                        },
                         "schema": {
                           "type": "number"
                         },
@@ -11694,6 +11700,7 @@
                         "me",
                         "bootstrap",
                         "reports",
+                        "blankRoutes",
                         "schema",
                         "takenAt",
                         "total",
@@ -13174,6 +13181,13 @@
                 "errorTitle",
                 "description"
               ]
+            }
+          },
+          "clientIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^find-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
             }
           }
         },
@@ -20467,6 +20481,13 @@
               },
               "additionalProperties": {}
             }
+          },
+          "clientIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^find-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            }
           }
         },
         "required": [
@@ -20512,6 +20533,9 @@
             ]
           },
           "committedAt": {
+            "type": "string"
+          },
+          "clientId": {
             "type": "string"
           }
         },

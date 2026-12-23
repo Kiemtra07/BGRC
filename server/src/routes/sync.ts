@@ -3,11 +3,12 @@
  * thường, nên phạm vi và lệnh được phép trên máy giống hệt trên web.
  */
 import { FastifyInstance } from 'fastify';
-import { hasAppCapability, SyncSnapshotQuerySchema } from '../../../shared/contracts';
+import { Finding, hasAppCapability, SyncSnapshotQuerySchema } from '../../../shared/contracts';
 import { getCurrentUser } from '../runtime/access';
 import { readScopedFindingsForAnalytics } from '../runtime/dashboard-summary';
 import { findingStore } from '../runtime/finding-store';
 import { findingDetailFor } from '../runtime/finding-support';
+import { appState } from '../runtime/state';
 import { adminCatalog } from './admin-catalog';
 import { bootstrapFor } from './dashboards';
 import { buildFindingApprovalRoute } from './findings';
@@ -16,6 +17,14 @@ import { offlineReportsBlock } from './offline-reports';
 
 /** Vercel giới hạn mỗi phản hồi khoảng 4,5 MB, nên một trang dừng trước mức đó. */
 const PAGE_BYTES = 3_000_000;
+
+/** Tuyến duyệt của một hồ sơ vừa tạo theo từng loại báo cáo, cho hồ sơ nhập trên máy khi mất mạng. */
+function blankRoutes() {
+  return Object.fromEntries(appState.reportChannels.filter(channel => channel.isActive).map(channel => [
+    channel.id,
+    buildFindingApprovalRoute({ id: '', channelId: channel.id, channelVersionId: channel.currentVersionId!, workflowStatus: 'PENDING' } as Finding, []),
+  ]));
+}
 
 export function registerSyncRoutes(app: FastifyInstance): void {
   app.get('/api/v1/sync/snapshot', async req => {
@@ -30,6 +39,7 @@ export function registerSyncRoutes(app: FastifyInstance): void {
       bootstrap: await bootstrapFor(user),
       catalog: hasAppCapability(user.roles, 'CONFIGURE_CATALOG') ? adminCatalog() : undefined,
       reports: offlineReportsBlock(user, scoped),
+      blankRoutes: blankRoutes(),
     };
     let bytes = Buffer.byteLength(JSON.stringify(head));
     const items: unknown[] = [];

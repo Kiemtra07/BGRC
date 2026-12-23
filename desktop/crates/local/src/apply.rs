@@ -12,7 +12,12 @@ use crate::query::{Entry, Snapshot};
 use crate::queue::Op;
 
 mod campaign;
+mod import;
+#[cfg(test)]
+mod import_parity;
 mod report;
+
+pub(crate) use import::{business_key, key_of};
 
 /// Những trường một lệnh chuyển bước đổi trên hồ sơ, theo đúng danh sách của web.
 const OUTCOME_FIELDS: [&str; 9] = [
@@ -60,6 +65,9 @@ pub enum Action {
     UpdateCampaign { id: String },
     DeleteCampaign { id: String },
     SaveReport,
+    ImportFindings,
+    StageImport,
+    CommitImport { batch: String },
 }
 
 impl Action {
@@ -74,6 +82,15 @@ impl Action {
             | Self::Revoke { finding, .. } => Some(finding),
             Self::Watch { .. } | Self::Unwatch { .. } | Self::Priority { .. } => None,
             Self::CreateCampaign | Self::UpdateCampaign { .. } | Self::DeleteCampaign { .. } | Self::SaveReport => None,
+            Self::ImportFindings | Self::StageImport | Self::CommitImport { .. } => None,
+        }
+    }
+
+    /// Lô nhập tạm mà thao tác đụng tới.
+    pub fn batch(&self) -> Option<&str> {
+        match self {
+            Self::CommitImport { batch } => Some(batch),
+            _ => None,
         }
     }
 
@@ -106,6 +123,9 @@ pub fn classify(method: &str, path: &str) -> Option<Action> {
         ("PATCH", ["admin", "campaigns", id]) => Action::UpdateCampaign { id: owned(id) },
         ("DELETE", ["admin", "campaigns", id]) => Action::DeleteCampaign { id: owned(id) },
         ("POST", ["reports", "definitions"]) => Action::SaveReport,
+        ("POST", ["imports", "findings"]) => Action::ImportFindings,
+        ("POST", ["imports", "findings", "stage"]) => Action::StageImport,
+        ("POST", ["imports", "findings", batch, "commit"]) => Action::CommitImport { batch: owned(batch) },
         _ => return None,
     })
 }
@@ -340,7 +360,13 @@ impl Snapshot {
             },
             Action::DeleteCampaign { .. } => "Xóa chuyên đề",
             Action::SaveReport => "Lưu mẫu báo cáo",
+            Action::ImportFindings if body["sourceType"] == "WEB_FORM" => "Tạo hồ sơ",
+            Action::ImportFindings => "Nhập hồ sơ",
+            Action::StageImport => "Nhận lô nhập",
+            Action::CommitImport { .. } => "Lưu một đợt của lô nhập",
         };
+        let rows = || body["rows"].as_array().map_or(0, Vec::len);
+        let file = || body["sourceFileName"].as_str().map(|name| format!("{name}, {} dòng", rows()));
         let named = |item: &Value| item["label"].as_str().map(str::to_string);
         let listed = |list: List, id: &str| self.bootstrap["work"][list.key()].as_array()?.iter().find(|item| item["id"] == id).and_then(named);
         let whom = match action {
@@ -349,6 +375,12 @@ impl Snapshot {
             Action::Priority { id } => listed(List::Watch, id),
             Action::CreateCampaign => body["code"].as_str().map(|code| code.trim().to_string()),
             Action::SaveReport => body["name"].as_str().map(|name| name.trim().to_string()),
+            // Tạo tay một hồ sơ thì tên khách hàng dễ nhận ra hơn tên lô.
+            Action::ImportFindings if body["sourceType"] == "WEB_FORM" && rows() == 1 => {
+                Some([&body["rows"][0]["customerName"], &body["rows"][0]["errorCode"]].iter().filter_map(|value| value.as_str()).collect::<Vec<_>>().join(", "))
+            }
+            Action::ImportFindings | Action::StageImport => file(),
+            Action::CommitImport { batch } => self.imports.iter().find(|item| item["batch"]["id"] == batch.as_str()).and_then(|item| item["batch"]["fileName"].as_str()).map(str::to_string),
             Action::UpdateCampaign { id } | Action::DeleteCampaign { id } => self.campaign_code(id),
             _ => action.finding().and_then(|id| self.card(id)).map(|card| {
                 [&card.detail["customerName"], &card.detail["errorCode"]].iter().filter_map(|value| value.as_str()).collect::<Vec<_>>().join(", ")
@@ -397,6 +429,9 @@ impl Snapshot {
             Action::UpdateCampaign { id } => next.update_campaign(id, op, check),
             Action::DeleteCampaign { id } => next.delete_campaign(id, check),
             Action::SaveReport => next.save_report(op, check),
+            Action::ImportFindings => next.import_findings(op, check),
+            Action::StageImport => next.stage_import(op),
+            Action::CommitImport { batch } => next.commit_import(batch, op, check),
             Action::UploadSession { .. } | Action::Revoke { .. } => Err(Applied::NotHere),
         };
         match done {

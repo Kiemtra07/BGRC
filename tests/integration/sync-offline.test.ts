@@ -200,6 +200,81 @@ describe('chuyên đề làm trên máy', () => {
   });
 });
 
+describe('giờ bấm trên máy', () => {
+  const clicks = () => appState.securityEvents.filter(event => event.type === 'OFFLINE_ACTION_SYNCED');
+  const withClick = (payload: object, clickedAt: string, key: string) => app.inject({
+    method: 'POST', url: '/api/v1/findings/find-click-time/sub-items', payload,
+    headers: { 'x-user-id': SUPERVISOR, 'idempotency-key': key, 'x-client-action-at': clickedAt },
+  });
+
+  it('ghi vào nhật ký khi web nhận thao tác làm trên máy', async () => {
+    freshFinding('find-click-time', '90000008');
+    const before = clicks().length;
+    expect((await withClick({ content: 'Thiếu phụ lục hợp đồng.', expectedVersion: 1 }, '2026-06-15T02:05:00.000Z', 'click-1')).statusCode).toBe(201);
+    expect(clicks().length).toBe(before + 1);
+    const event = clicks().at(-1)!;
+    expect(event.actorUserId).toBe(SUPERVISOR);
+    expect(event.subject).toBe('/api/v1/findings/find-click-time/sub-items');
+    expect(event.detail).toMatch(/^Làm trên máy lúc 15\/06\/2026 09:05, web nhận lúc \d{2}\/\d{2}\/\d{4} \d{2}:\d{2}\.$/);
+  });
+
+  it('không ghi khi web từ chối, khi giờ sai dạng hoặc khi không kèm giờ', async () => {
+    const before = clicks().length;
+    expect((await withClick({ content: 'Trễ phiên bản.', expectedVersion: 1 }, '2026-06-15T02:06:00.000Z', 'click-2')).statusCode).toBe(409);
+    expect((await withClick({ content: 'Giờ sai dạng.', expectedVersion: 2 }, 'hôm qua'.normalize('NFD').replace(/[^ -~]/g, ''), 'click-3')).statusCode).toBe(201);
+    expect((await send('POST', '/api/v1/findings/find-click-time/sub-items', SUPERVISOR, { content: 'Làm trên web.', expectedVersion: 3 })).statusCode).toBe(201);
+    expect(clicks().length).toBe(before);
+  });
+});
+
+describe('nhập hồ sơ làm trên máy', () => {
+  const row = (cif: string) => ({
+    campaignId: 'campaign-regular-2026', channelId: appState.reportChannels[0].id, cif, customerName: 'Công ty Nhập Thử',
+    clusterName: 'Cụm Tây Nguyên', branchCode: '635', branchName: 'Chi nhánh Nam Buôn Hồ', errorCode: 'TD01.01',
+    errorTitle: 'Thiếu chữ ký', description: 'Thiếu chữ ký trên biên bản.', exposureAmount: 10,
+  });
+  const clientId = (last: string) => `find-00000000-0000-4000-8000-0000000000${last}`;
+  const importRows = (rows: object[], clientIds: string[], key?: string) => send('POST', '/api/v1/imports/findings', SUPERVISOR, { sourceFileName: 'may.xlsx', sourceType: 'XLSX', atomic: true, rows, clientIds }, key);
+
+  it('giữ mã máy đặt và không tạo thêm khi gửi lại', async () => {
+    const first = await importRows([row('93000001'), row('93000002')], [clientId('a1'), clientId('a2')], 'nhap-may-1');
+    expect(first.statusCode, first.body).toBe(201);
+    expect(first.json().findings.map((finding: any) => finding.id)).toEqual([clientId('a1'), clientId('a2')]);
+    expect(first.json().findings[0].subItems[0].id).toBe(`${clientId('a1')}-item-1`);
+    const again = await importRows([row('93000001'), row('93000002')], [clientId('a1'), clientId('a2')], 'nhap-may-1');
+    expect(again.statusCode).toBe(201);
+    expect(appState.findings.filter(finding => finding.cif === '93000001')).toHaveLength(1);
+  });
+
+  it('đặt mã khác khi mã đã có hồ sơ', async () => {
+    const response = await importRows([row('93000003')], [clientId('a1')], 'nhap-may-2');
+    expect(response.statusCode, response.body).toBe(201);
+    expect(response.json().findings[0].id).not.toBe(clientId('a1'));
+    expect(appState.findings.filter(finding => finding.id === clientId('a1'))).toHaveLength(1);
+  });
+
+  it('giữ mã máy đặt cho lô lớn lưu tạm rồi mới chốt', async () => {
+    const staging = (cifs: string[], clientIds: string[], key: string) => send('POST', '/api/v1/imports/findings/stage', SUPERVISOR, { sourceFileName: 'lon.xlsx', sourceType: 'XLSX', rows: cifs.map(row), clientIds }, key);
+    const staged = await staging(['93000007', '93000008'], [clientId('c1'), clientId('c2')], 'lo-may-1');
+    expect(staged.statusCode, staged.body).toBe(201);
+    const commit = await send('POST', `/api/v1/imports/findings/${staged.json().id}/commit`, SUPERVISOR, { maxRows: 250 }, 'lo-may-1-chot');
+    expect(commit.statusCode, commit.body).toBe(200);
+    expect(appState.findings.filter(finding => ['93000007', '93000008'].includes(finding.cif)).map(finding => finding.id).sort()).toEqual([clientId('c1'), clientId('c2')]);
+    expect((await staging(['93000009'], [clientId('c3'), clientId('c4')], 'lo-may-sai')).json().code).toBe('VALIDATION_ERROR');
+  });
+
+  it('từ chối mã sai dạng, mã lặp hoặc lệch số dòng', async () => {
+    const cases: Array<[string[], string[]]> = [
+      [['93000004'], ['find-001']], [['93000004'], []], [['93000004'], [clientId('b1'), clientId('b2')]],
+      [['93000005', '93000006'], [clientId('b3'), clientId('b3')]],
+    ];
+    for (const [index, [cifs, ids]] of cases.entries()) {
+      const response = await importRows(cifs.map(row), ids, `nhap-may-sai-${index}`);
+      expect(response.json().code, ids.join()).toBe('VALIDATION_ERROR');
+    }
+  });
+});
+
 describe('báo cáo làm trên máy', () => {
   const REPORT_QUERY = { rules: [], match: 'ALL', groupBy: 'dimension.branch', metrics: ['metric.finding_count'], limit: 25 };
   const exportEvents = () => appState.securityEvents.filter(event => event.type === 'DATA_REPORT_EXPORTED');

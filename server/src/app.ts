@@ -29,6 +29,7 @@ import { internalOutboxPath, internalSlaPath } from './runtime/request-security'
 import { evaluateCurrentSlaState } from './runtime/sla';
 import { assertSafeRuntimeConfiguration } from './runtime/runtime-checks';
 import { registerIdempotencyReleaseHook, registerRequestPipeline, registerRuntimeStateHooks } from './runtime/hooks';
+import { registerOfflineActionLog } from './runtime/offline-action-log';
 import { hydrateRuntimeState, prepareRuntimeState, runStartupBackfills } from './runtime/bootstrap';
 
 // Tên mà test và nơi khác vẫn nhập từ app.ts: xuất lại từ mô-đun đang giữ chúng.
@@ -52,6 +53,7 @@ const publicPaths = new Set([
 ]);
 
 registerRequestPipeline(app, publicPaths);
+registerOfflineActionLog(app);
 
 prepareRuntimeState();
 if (findingsReadPath === 'sql' && findingRecords) await findingRecords.assertReady();

@@ -10,6 +10,8 @@ use serde::Deserialize;
 use serde_json::value::RawValue;
 use serde_json::{json, Map, Value};
 
+use crate::apply::business_key;
+
 /// Phiên bản cấu trúc bản chụp mà ứng dụng này đọc được.
 const SCHEMA: u32 = 1;
 
@@ -25,6 +27,9 @@ struct Page {
     catalog: Option<Value>,
     /// Cấu hình trường, nhãn và mẫu đã lưu để chạy báo cáo trên máy.
     reports: Option<Value>,
+    /// Tuyến duyệt của hồ sơ mới theo loại báo cáo, cho hồ sơ nhập trên máy.
+    #[serde(rename = "blankRoutes")]
+    blank_routes: Option<Value>,
 }
 
 #[derive(Deserialize)]
@@ -60,6 +65,7 @@ pub(crate) struct Facts {
     officer_name: Option<String>,
     risk_level: Option<String>,
     business_line: Option<String>,
+    decision_no: Option<String>,
     evidence_count: Option<f64>,
     exposure_amount: Option<f64>,
     audit_date: Option<String>,
@@ -83,6 +89,10 @@ pub(crate) struct Entry {
 }
 
 impl Facts {
+    pub(crate) fn business_key(&self) -> String {
+        business_key([&self.channel_id, &self.campaign_id, &self.branch_code, &self.cif, &self.error_code, &self.decision_no].map(text))
+    }
+
     fn amount(&self) -> f64 {
         self.exposure_amount.unwrap_or(0.0)
     }
@@ -184,6 +194,9 @@ pub struct Snapshot {
     pub(crate) bootstrap: Value,
     pub(crate) catalog: Option<Arc<Value>>,
     pub(crate) reports: Option<Arc<Value>>,
+    pub(crate) blank_routes: Option<Arc<Value>>,
+    /// Lô nhập tạm làm trên máy. Bản chụp web không có phần này.
+    pub(crate) imports: Arc<Vec<Value>>,
     pub(crate) entries: Vec<Arc<Entry>>,
     by_id: Arc<HashMap<String, usize>>,
 }
@@ -195,6 +208,7 @@ impl Snapshot {
         let mut head = None;
         let mut catalog = None;
         let mut reports = None;
+        let mut blank_routes = None;
         let mut taken_at = String::new();
         let mut items = Vec::new();
         for (index, bytes) in pages.iter().enumerate() {
@@ -207,6 +221,7 @@ impl Snapshot {
                 head = page.me.zip(page.bootstrap);
                 catalog = page.catalog.map(Arc::new);
                 reports = page.reports.map(Arc::new);
+                blank_routes = page.blank_routes.map(Arc::new);
             }
             items.extend(page.items);
         }
@@ -218,7 +233,14 @@ impl Snapshot {
             .collect::<Result<Vec<_>, serde_json::Error>>()
             .map_err(damaged)?;
         let by_id = Arc::new(entries.iter().enumerate().map(|(at, entry)| (entry.facts.id.clone(), at)).collect());
-        Ok(Self { taken_at, me, bootstrap, catalog, reports, entries, by_id })
+        Ok(Self { taken_at, me, bootstrap, catalog, reports, blank_routes, imports: Arc::default(), entries, by_id })
+    }
+
+    /// Thêm hồ sơ mới lên đầu danh sách, đúng thứ tự web xếp.
+    pub(crate) fn prepend(&mut self, mut added: Vec<Arc<Entry>>) {
+        added.append(&mut self.entries);
+        self.entries = added;
+        self.by_id = Arc::new(self.entries.iter().enumerate().map(|(at, entry)| (entry.facts.id.clone(), at)).collect());
     }
 
     /// Giờ web lập bản chụp.
@@ -259,6 +281,7 @@ impl Snapshot {
             ["findings", id, "next-approvers"] => self.preview(id, "nextApprovers", json!({ "options": [], "allowSharedQueue": false })),
             ["findings", id, "submit-route-options"] => self.preview(id, "submitOptions", json!({ "steps": [], "addableSteps": [], "addedStages": [] })),
             ["customers", cif, "case"] => self.customer_case(cif, &params),
+            ["imports", "findings", batch, "staging"] => self.staging(batch),
             _ => None,
         }
     }

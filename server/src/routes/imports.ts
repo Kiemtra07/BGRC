@@ -80,7 +80,10 @@ export function registerImportRoutes(app: FastifyInstance): void {
 
     const now = new Date().toISOString();
     const batchId = `batch-${crypto.randomUUID()}`;
-    const rows = dto.rows.map((row, index) => stagedRowForFindingImport(row, batchId, index + 1));
+    const rows: StagingRow[] = dto.rows.map((row, index) => ({
+      ...stagedRowForFindingImport(row, batchId, index + 1),
+      ...(dto.clientIds ? { clientId: dto.clientIds[index] } : {}),
+    }));
     const invalidRows = rows.filter(row => !row.isValid);
     const batch: ImportBatch = {
       id: batchId,
@@ -207,18 +210,21 @@ export function registerImportRoutes(app: FastifyInstance): void {
     const batchId = `batch-${crypto.randomUUID()}`;
     const now = new Date().toISOString();
     const seenKeys = new Set(findingStore.scanAll().map(item => buildFindingBusinessKey(item)));
-    for (const row of batch.rows) {
+    for (const [index, row] of batch.rows.entries()) {
       const key = buildFindingBusinessKey(row);
       if (seenKeys.has(key)) {
         duplicateCount += 1;
         continue;
       }
       seenKeys.add(key);
+      // Mã máy đặt chỉ được dùng khi chưa thuộc về hồ sơ nào; bỏ trống thì web tự đặt.
+      const asked = batch.clientIds?.[index];
+      const id = asked && !findingStore.get(asked) ? asked : undefined;
       // Chiếu đúng như restoreDurableLocalState chiếu khi nạp lại state. Thiếu bước này thì hồ sơ nằm
       // trong state có `isSpecialCase` còn hồ sơ vừa trả về thì không, nên hai lần gọi cùng một
       // Idempotency-Key trả về hai thân khác nhau: mà idempotent thì đúng nghĩa là không được khác.
       imported.push(ensureFindingSubItems(normalizeFindingSpecialCase({
-        ...createFindingFromDto(row, user),
+        ...createFindingFromDto(row, user, id),
         importBatchId: batchId,
         importedByUserId: user.id,
         importedByName: user.fullName,

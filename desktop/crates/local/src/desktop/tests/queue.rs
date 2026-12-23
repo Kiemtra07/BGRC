@@ -60,6 +60,23 @@ async fn detail(app: &Desktop, id: &str) -> Value {
     json_of(&read(app, &format!("/api/v1/findings/{id}")).await)
 }
 
+/// Web ghi giờ người dùng bấm để tham chiếu, nên máy gửi giờ đó chứ không phải giờ gửi.
+#[tokio::test(flavor = "multi_thread")]
+async fn each_queued_action_carries_the_time_it_was_clicked() {
+    let (bench, app) = started().await;
+    bench.unplug();
+    sync(&app).await;
+    let clicked = crate::time::iso(bench.clock.load(Ordering::SeqCst));
+    assert_eq!(upload(&app, "f1", "a.pdf", "%PDF a").await.status, 200);
+    assert_eq!(add_point(&app, "f2", "Thiếu chữ ký trên biên bản.").await.status, 201);
+
+    bench.pass(3600);
+    bench.plug.send(true).unwrap();
+    sync(&app).await;
+    let expected = ["POST findings/f1/evidence", "POST findings/f2/sub-items"].map(|what| (what.to_string(), clicked.clone()));
+    assert_eq!(*bench.web.clicks.lock().unwrap(), expected);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn ten_actions_done_without_network_reach_the_web_once_and_in_order() {
     let (bench, app) = started().await;

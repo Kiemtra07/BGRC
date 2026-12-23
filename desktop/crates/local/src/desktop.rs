@@ -18,6 +18,7 @@ use serde_json::{json, Value};
 use crate::password;
 use crate::query::{reply, Snapshot};
 use crate::queue::Queue;
+use crate::import;
 use crate::report::{self, Collate};
 use crate::vault::{KeyGuard, Vault};
 
@@ -384,6 +385,7 @@ impl Desktop {
             "GET" if path.starts_with("/api/v1/evidence/") && path.ends_with("/content") => self.evidence(&path, request).await,
             "GET" if path.starts_with("/api/v1/me/drafts/") => self.drafts(&path, request).await,
             "GET" => self.read(&path, request).await,
+            "POST" if import::PREVIEWS.contains(&path.as_str()) => self.preview(&path, request).await,
             // Chạy, xem chi tiết và xuất báo cáo chỉ đọc dữ liệu, nên chọn nơi trả lời như một lời đọc.
             "POST" if ["/api/v1/reports/runs", "/api/v1/reports/drill", "/api/v1/reports/exports"].contains(&path.as_str()) => self.read(&path, request).await,
             "HEAD" | "OPTIONS" => self.0.forwarder.forward(request).await,
@@ -465,6 +467,32 @@ impl Desktop {
         }
     }
 
+    /// Đọc tệp nhập ngay trên máy khi dữ liệu đang dùng được. Tệp máy không đọc được (PDF) thì gửi web.
+    async fn preview(&self, path: &str, request: AppRequest) -> AppResponse {
+        let kind = request.headers.iter().find(|item| item.0.eq_ignore_ascii_case("content-type")).map(|item| item.1.clone()).unwrap_or_default();
+        let usable = self.session().as_ref().and_then(|session| session.usable());
+        if let Some((data, offline)) = &usable {
+            if let Some(answer) = data.read_file(path, &kind, &request.body) {
+                return if *offline { marked(answer, data.taken_at()) } else { answer };
+            }
+        }
+        let body = request.body.clone();
+        match self.send(request).await {
+            Ok(response) => {
+                self.reached();
+                response
+            }
+            Err(failure) => {
+                self.unreached();
+                let saved = self.session().as_ref().and_then(|session| session.data.clone());
+                match saved.and_then(|data| data.read_file(path, &kind, &body).map(|answer| marked(answer, data.taken_at()))) {
+                    Some(answer) => answer,
+                    None => failure,
+                }
+            }
+        }
+    }
+
     async fn write(&self, path: &str, request: AppRequest) -> AppResponse {
         // Việc máy không làm được mà hồ sơ hay chuyên đề còn thao tác chờ gửi thì chưa cho làm, để giữ đúng thứ tự.
         let waiting = |prefix: &str| {
@@ -477,13 +505,16 @@ impl Desktop {
         if waiting("/api/v1/admin/campaigns/") {
             return problem(409, "QUEUE_PENDING_FOR_CAMPAIGN", "Chuyên đề chưa lên web", "Chuyên đề này còn thao tác chưa gửi lên web. Đợi gửi xong rồi làm việc này.");
         }
+        if waiting("/api/v1/imports/findings/") {
+            return problem(409, "QUEUE_PENDING_FOR_IMPORT", "Lô nhập chưa lên web", "Lô nhập này còn chờ gửi lên web. Đợi gửi xong rồi làm việc này.");
+        }
         if waiting("/api/v1/reports/definitions/") {
             return problem(409, "QUEUE_PENDING_FOR_REPORT", "Mẫu chưa lên web", "Mẫu báo cáo này còn chờ gửi lên web. Đợi gửi xong rồi làm việc này.");
         }
-        // Nháp, đọc tệp chuyên đề và việc của phiên đăng nhập không đổi dữ liệu.
+        // Nháp, đọc tệp nhập và việc của phiên đăng nhập không đổi dữ liệu.
         let changes = !(path.starts_with("/api/v1/me/drafts/")
             || path.starts_with("/api/v1/auth/")
-            || path == "/api/v1/admin/campaigns/import-draft");
+            || import::PREVIEWS.contains(&path));
         // Đếm trước khi gửi để lời đọc chen ngang không lấy số cũ, và đếm lại khi có kết quả để lượt
         // đồng bộ chạy trong lúc đang gửi không được coi là đã gồm lệnh này.
         let count = || {

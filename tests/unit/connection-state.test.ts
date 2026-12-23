@@ -37,6 +37,7 @@ describe('trạng thái kết nối', () => {
     expect(notice).toContain('được giữ trên máy và tự gửi khi có mạng');
     expect(notice).not.toContain('Thao tác ghi cần có mạng');
     expect(notice).toContain('Báo cáo vẫn chạy và xuất được.');
+    expect(notice).toContain('Nhập tệp Excel và Word làm được.');
   });
 
   it('API đọc dấu của cổng: phản hồi đã lưu bật băng báo, phản hồi trực tiếp tắt nó', async () => {

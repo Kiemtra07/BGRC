@@ -65,6 +65,10 @@ pub struct Web {
     pub applied: Mutex<Vec<String>>,
     /// Thân các lời ghi về báo cáo đã nhận: nhật ký xuất và mẫu mới.
     pub received: Mutex<Vec<Value>>,
+    /// Bản chụp kèm loại báo cáo, phạm vi và tuyến của hồ sơ mới, để nhập hồ sơ trên máy được.
+    pub imports: AtomicBool,
+    /// Lệnh ghi và giờ bấm trên máy đi kèm nó.
+    pub clicks: Mutex<Vec<(String, String)>>,
     answers: Mutex<HashMap<String, (StatusCode, Value)>>,
 }
 
@@ -232,9 +236,18 @@ pub async fn snapshot(State(web): State<Arc<Web>>, headers: HeaderMap, Query(que
     });
     if !second {
         page["me"] = json!({ "user": { "id": user, "email": EMAIL, "fullName": "Cán Bộ Một", "primaryRole": "BRANCH_INPUT", "roles": ["INTERNAL_OFFICER"] } });
-        let mut campaigns = vec![json!({ "id": "c1", "code": "CD-01", "name": "Chuyên đề một", "status": "ACTIVE", "version": 3 })];
+        let mut campaigns = vec![json!({ "id": "c1", "code": "CD-01", "name": "Chuyên đề một", "status": "ACTIVE", "version": 3, "branchCodes": ["635"], "reportChannelIds": ["k1"], "members": [{ "userId": "u1" }] })];
         campaigns.extend(web.campaigns());
         page["bootstrap"] = json!({ "channels": [], "campaigns": campaigns, "branches": [], "work": { "actionable": [], "following": [], "accepted": [], "watchTargets": [] } });
+        if web.imports.load(Ordering::SeqCst) {
+            page["me"]["user"]["isActive"] = json!(true);
+            page["me"]["user"]["scopes"] = json!([{ "scopeType": "ALL" }]);
+            page["bootstrap"]["channels"] = json!([{
+                "id": "k1", "code": "AUDIT", "name": "Audit", "isActive": true, "currentVersionId": "k1-v1",
+                "slaConfig": { "defaultDays": 15, "reminderDaysBefore": [3, 1] }, "schemaConfig": { "fields": [] },
+            }]);
+            page["blankRoutes"] = json!({ "k1": route_view("", false) });
+        }
         // Bản web mới gửi kèm danh mục quản trị cho người được cấu hình.
         if web.previews.load(Ordering::SeqCst) {
             page["reports"] = reports();
@@ -256,6 +269,7 @@ pub async fn write(State(web): State<Arc<Web>>, method: Method, uri: Uri, header
     if method == Method::GET {
         return match parts.as_slice() {
             ["findings", id] => Json(detail(&web, user, id)).into_response(),
+            ["imports", "findings", batch, "staging"] => Json(json!({ "batch": { "id": batch }, "items": [], "total": 0 })).into_response(),
             // Như web thật: đánh dấu sao thì khách hàng vào Theo dõi, mỗi khách hàng một mục.
             ["workspace", "my-work"] => {
                 let target = json!({ "id": "that-watch-targets", "targetKey": "CUSTOMER:635:10482910" });
@@ -324,6 +338,17 @@ pub async fn write(State(web): State<Arc<Web>>, method: Method, uri: Uri, header
             Ok(done) => done,
             Err(refused) => return refused,
         },
+        ("POST", ["imports", "findings"]) => {
+            web.received.lock().unwrap().push(input.clone());
+            let findings: Vec<Value> = input["rows"].as_array().into_iter().flatten().enumerate().map(|(at, row)| {
+                let mut finding = row.clone();
+                finding["id"] = if web.own_ids.load(Ordering::SeqCst) { json!(format!("find-web-{}", at + 1)) } else { input["clientIds"][at].clone() };
+                finding
+            }).collect();
+            (StatusCode::CREATED, json!({ "batchId": "batch-web-1", "findings": findings }))
+        }
+        ("POST", ["imports", "findings", "stage"]) => (StatusCode::CREATED, json!({ "id": "batch-web-1" })),
+        ("POST", ["imports", "findings", _, "commit"]) => (StatusCode::OK, json!({ "remainingRows": 0 })),
         ("POST", ["reports", "exports", "log"]) => {
             web.received.lock().unwrap().push(input.clone());
             (StatusCode::NO_CONTENT, Value::Null)
@@ -334,6 +359,9 @@ pub async fn write(State(web): State<Arc<Web>>, method: Method, uri: Uri, header
         }
         _ => return failed(StatusCode::NOT_FOUND, "NOT_FOUND"),
     };
+    if let Some(at) = headers.get("x-client-action-at").and_then(|value| value.to_str().ok()) {
+        web.clicks.lock().unwrap().push((what.clone(), at.to_string()));
+    }
     web.applied.lock().unwrap().push(what);
     if let Some(key) = key {
         web.answers.lock().unwrap().insert(key, (status, answer.clone()));

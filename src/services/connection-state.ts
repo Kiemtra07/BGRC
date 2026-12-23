@@ -41,6 +41,6 @@ export function offlineNotice(cachedAt: string | null, keepsWork = false): strin
   if (Number.isNaN(time.getTime())) return null;
   const clock = formatClock(time);
   const day = formatDate(time);
-  const writes = keepsWork ? 'Thao tác trên hồ sơ và chuyên đề được giữ trên máy và tự gửi khi có mạng. Báo cáo vẫn chạy và xuất được. Việc khác cần có mạng.' : 'Thao tác ghi cần có mạng.';
+  const writes = keepsWork ? 'Thao tác trên hồ sơ và chuyên đề được giữ trên máy và tự gửi khi có mạng. Báo cáo vẫn chạy và xuất được. Nhập tệp Excel và Word làm được. Việc khác cần có mạng.' : 'Thao tác ghi cần có mạng.';
   return `Đang xem dữ liệu đã lưu lúc ${clock} ngày ${day} vì không kết nối được bản web. ${writes}`;
 }

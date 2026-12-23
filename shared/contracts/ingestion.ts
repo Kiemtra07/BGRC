@@ -32,6 +32,8 @@ export interface StagingRow {
   errors: StagingValidationError[];
   commitStatus?: 'PENDING' | 'COMMITTED' | 'DUPLICATE';
   committedAt?: string;
+  /** Mã hồ sơ ứng dụng trên máy đã đặt cho dòng này; dùng khi chốt lô. */
+  clientId?: string;
 }
 
 export interface ImportBatch {
@@ -93,12 +95,23 @@ export const WebFormFindingSchema = z.object({
 });
 export type WebFormFindingDTO = z.infer<typeof WebFormFindingSchema>;
 
+/** Mã hồ sơ ứng dụng trên máy đã đặt khi làm lúc mất mạng, theo đúng thứ tự dòng. */
+const clientIdsSchema = z.array(z.string().regex(/^find-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/)).optional();
+
+function oneClientIdPerRow(value: { rows: unknown[]; clientIds?: string[] }, context: z.RefinementCtx): void {
+  if (value.clientIds && (value.clientIds.length !== value.rows.length || new Set(value.clientIds).size !== value.clientIds.length)) {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ['clientIds'], message: 'Mỗi dòng cần đúng một mã hồ sơ riêng.' });
+  }
+}
+
 export const BulkFindingImportSchema = z.object({
   sourceFileName: z.string().trim().min(1).max(255),
   sourceType: z.enum(['XLSX', 'ZIP_XLSX', 'CLIPBOARD', 'DOCX', 'PDF', 'API_BULK', 'WEB_FORM']).default('API_BULK'),
   atomic: z.boolean().optional(),
   rows: z.array(WebFormFindingSchema).min(1).max(5000),
+  clientIds: clientIdsSchema,
 }).superRefine((value, context) => {
+  oneClientIdPerRow(value, context);
   if (value.sourceType !== 'API_BULK' && value.rows.some(row => !row.campaignId?.trim())) {
     context.addIssue({ code: z.ZodIssueCode.custom, path: ['rows'], message: 'Chuyên đề là bắt buộc đối với dữ liệu nhập từ giao diện.' });
   }
@@ -113,7 +126,8 @@ export const StageFindingImportSchema = z.object({
   sourceFileName: z.string().trim().min(1).max(255),
   sourceType: z.enum(['XLSX', 'ZIP_XLSX', 'CLIPBOARD', 'DOCX', 'PDF', 'API_BULK', 'WEB_FORM']).default('API_BULK'),
   rows: z.array(z.record(z.string(), z.unknown())).min(1).max(5000),
-});
+  clientIds: clientIdsSchema,
+}).superRefine(oneClientIdPerRow);
 export type StageFindingImportDTO = z.infer<typeof StageFindingImportSchema>;
 
 export const CommitStagedFindingImportSchema = z.object({

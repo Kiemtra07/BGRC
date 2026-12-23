@@ -1,7 +1,7 @@
 //! Hàng đợi thao tác: nhận việc người dùng làm trên máy, áp ngay vào dữ liệu đang xem, rồi gửi lên
 //! web theo thứ tự. Web là nơi quyết định: nó từ chối thì thao tác nằm lại kèm lý do.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use remote::forward::{problem, AppRequest, AppResponse};
@@ -10,7 +10,7 @@ use ring::rand::{SecureRandom, SystemRandom};
 use serde_json::{json, Value};
 
 use super::{code_of, Desktop, Session, Stopped};
-use crate::apply::{classify, Action, Applied};
+use crate::apply::{classify, key_of, Action, Applied};
 use crate::multipart;
 use crate::password::hex;
 use crate::query::{reply, Snapshot};
@@ -54,6 +54,15 @@ fn random_id() -> Option<String> {
 fn own_id(kind: &str) -> Option<String> {
     let id = random_id()?;
     Some(format!("{kind}-{}-{}-{}-{}-{}", &id[..8], &id[8..12], &id[12..16], &id[16..20], &id[20..]))
+}
+
+/// Mã cho lô nhập và cho từng dòng, để hồ sơ tạo trên máy giữ nguyên mã khi lên web.
+fn name_import(body: &mut Value) -> Option<()> {
+    let count = body["rows"].as_array()?.len();
+    let ids = (0..count).map(|_| own_id("find")).collect::<Option<Vec<_>>>()?;
+    body["clientBatchId"] = json!(own_id("batch")?);
+    body["clientIds"] = json!(ids);
+    Some(())
 }
 
 /// Cùng ba điều kiện với web: kích thước, đuôi tệp đi với kiểu nội dung, không có đuôi chạy được giấu giữa tên.
@@ -189,9 +198,15 @@ impl Desktop {
         if let Some(kind) = kind.filter(|_| body.is_object()) {
             body["id"] = json!(own_id(kind)?);
         }
+        let importing = matches!(action, Action::ImportFindings | Action::StageImport);
+        // Thân sai dạng thì để nguyên, bước kiểm sẽ từ chối.
+        if importing && body.is_object() {
+            let _ = name_import(&mut body);
+        }
 
         // Việc mới đặt sau một thao tác hỏng sẽ kẹt theo nó, nên báo ngay.
-        let subject = finding.as_deref().or_else(|| action.campaign());
+        let into = body["rows"][0]["campaignId"].as_str().filter(|_| importing);
+        let subject = finding.as_deref().or_else(|| action.campaign()).or_else(|| action.batch()).or(into);
         if !matches!(action, Action::Revoke { .. }) && subject.is_some_and(|id| session.queue.broken(id)) {
             return Some(problem(409, "QUEUE_HAS_FAILURE", "Còn thao tác không gửi được", "Mục này có thao tác web không nhận. Xem mục Chưa đồng bộ, bỏ thao tác đó rồi làm lại."));
         }
@@ -228,8 +243,11 @@ impl Desktop {
 
         let key = header("idempotency-key").map(str::to_string);
         // Giao diện gửi lại cùng một khóa thì trả hồ sơ hiện tại, không xếp thêm lần nữa.
-        if key.as_ref().is_some_and(|key| session.queue.ops.iter().any(|op| &op.id == key)) {
-            return finding.and_then(|finding| data.answer(&format!("/api/v1/findings/{finding}")));
+        if let Some(queued) = key.as_ref().and_then(|key| session.queue.ops.iter().find(|op| &op.id == key)) {
+            return match &finding {
+                Some(finding) => data.answer(&format!("/api/v1/findings/{finding}")),
+                None => data.answer_again(&action, queued),
+            };
         }
         let id = key.or_else(random_id)?;
         let mut file = None;
@@ -283,7 +301,7 @@ impl Desktop {
             Applied::NotHere => None,
             // Đang có mạng và chưa xếp gì cho hồ sơ này thì để web trả lời, vì dữ liệu trên web có thể mới hơn.
             Applied::Refused(refused) => {
-                let waiting = op.subject().is_some_and(|subject| session.queue.holds(subject));
+                let waiting = op.subject().or_else(|| action.batch()).is_some_and(|subject| session.queue.holds(subject));
                 (session.offline || waiting).then_some(refused)
             }
         }
@@ -442,6 +460,10 @@ impl Desktop {
             }
         }
         let mut headers = vec![("idempotency-key", op.id.clone())];
+        // Dòng nhật ký xuất đã mang giờ xuất trong thân.
+        if !op.is_record() {
+            headers.push(clicked(op));
+        }
         let body = if op.body.is_null() {
             Vec::new()
         } else {
@@ -498,15 +520,16 @@ impl Desktop {
                 return Ok(Delivery::Sent(file_ids(op, evidence)));
             }
         }
-        let json_call = |path: String, body: Value| async move {
-            let response = self.call_web("POST", &path, vec![("content-type", "application/json".to_string())], body.to_string().into_bytes()).await?;
+        let json_call = |path: String, body: Value, mut headers: Vec<(&'static str, String)>| async move {
+            headers.push(("content-type", "application/json".to_string()));
+            let response = self.call_web("POST", &path, headers, body.to_string().into_bytes()).await?;
             if response.status >= 300 {
                 return Err(refusal(&response));
             }
             Ok::<Value, Delivery>(serde_json::from_slice(&response.body).unwrap_or_default())
         };
         let meta = json!({ "fileName": file.name, "mimeType": file.mime, "fileSize": file.size, "sha256Checksum": file.sha256 });
-        let session = json_call(format!("/api/v1/findings/{finding}/evidence/upload-session"), meta).await?;
+        let session = json_call(format!("/api/v1/findings/{finding}/evidence/upload-session"), meta, Vec::new()).await?;
         let evidence = if session["uploadMode"] == "google-drive" {
             let headers = vec![("content-type", file.mime.clone()), ("content-range", format!("bytes 0-{}/{}", file.size - 1, file.size))];
             let stored = self.call_web("PUT", session["uploadUrl"].as_str().unwrap_or_default(), headers, content).await?;
@@ -517,10 +540,10 @@ impl Desktop {
                 "driveFileId": session["driveFileId"], "fileName": session["fileName"], "mimeType": session["mimeType"],
                 "fileSize": session["fileSize"], "sha256Checksum": session["sha256Checksum"],
             });
-            json_call(format!("/api/v1/findings/{finding}/evidence/complete"), done).await?
+            json_call(format!("/api/v1/findings/{finding}/evidence/complete"), done, vec![clicked(op)]).await?
         } else {
             let boundary = format!("auditbgs-{}", random_id().ok_or(Delivery::Later)?);
-            let headers = vec![("content-type", format!("multipart/form-data; boundary={boundary}"))];
+            let headers = vec![("content-type", format!("multipart/form-data; boundary={boundary}")), clicked(op)];
             let body = multipart::build(&boundary, &file.name, &file.mime, &content);
             let response = self.call_web("POST", &format!("/api/v1/findings/{finding}/evidence"), headers, body).await?;
             if response.status >= 300 {
@@ -530,6 +553,11 @@ impl Desktop {
         };
         Ok(Delivery::Sent(file_ids(op, &evidence)))
     }
+}
+
+/// Giờ người dùng bấm, để web ghi vào nhật ký.
+fn clicked(op: &Op) -> (&'static str, String) {
+    ("x-client-action-at", op.created_at.clone())
 }
 
 /// Lời từ chối của web: tạm thời thì để lại, còn lại thì ghi lý do cho người dùng.
@@ -594,6 +622,28 @@ fn new_ids(op: &Op, response: &AppResponse) -> Vec<(String, String)> {
         let typed = op.body["content"].as_str().map(str::trim);
         let made = body["subItems"].as_array().and_then(|list| list.iter().rev().find(|item| item["content"].as_str() == typed));
         return made.and_then(|item| item["id"].as_str()).map(|id| (format!("sub-cho-{}", op.id), id.to_string())).into_iter().collect();
+    }
+    if op.path == "/api/v1/imports/findings/stage" {
+        return op.body["clientBatchId"].as_str().zip(body["id"].as_str()).map(|(ours, theirs)| (ours.to_string(), theirs.to_string())).into_iter().collect();
+    }
+    if op.path == "/api/v1/imports/findings" {
+        // Ghép theo khóa nghiệp vụ, vì web có thể bỏ dòng trùng mà máy không thấy.
+        let ours: HashMap<String, &str> = op.body["rows"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .zip(op.body["clientIds"].as_array().into_iter().flatten())
+            .filter_map(|(row, id)| Some((key_of(row), id.as_str()?)))
+            .collect();
+        return body["findings"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|finding| {
+                let (mine, theirs) = (*ours.get(&key_of(finding))?, finding["id"].as_str()?);
+                (mine != theirs).then(|| (mine.to_string(), theirs.to_string()))
+            })
+            .collect();
     }
     if op.method == "PUT" && op.path.starts_with("/api/v1/workspace/") {
         return body["id"].as_str().map(|id| (format!("wt-cho-{}", op.id), id.to_string())).into_iter().collect();

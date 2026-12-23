@@ -22,6 +22,7 @@ use super::*;
 use crate::vault::tests::{everything_on_disk, FakeGuard};
 
 mod campaign;
+mod import;
 mod queue;
 mod report;
 mod web;
