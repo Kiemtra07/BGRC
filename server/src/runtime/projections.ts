@@ -1,13 +1,8 @@
 /**
  * Phép chiếu dữ liệu theo phạm vi người xem: chi nhánh, đơn vị, danh sách người dùng cho quản trị.
  */
-import { Finding, UserProfile, OrgUnit } from '../../../shared/contracts';
-import { hasFindingAccess } from '../security/access-control';
+import { UserProfile, OrgUnit } from '../../../shared/contracts';
 import { appState } from './state';
-
-export function filterFindingsByScope(items: Finding[], user: UserProfile): Finding[] {
-  return items.filter(finding => hasFindingAccess(user, finding));
-}
 
 /**
  * Branches the caller may file a finding against. Anyone allowed to create a hồ sơ needs this,

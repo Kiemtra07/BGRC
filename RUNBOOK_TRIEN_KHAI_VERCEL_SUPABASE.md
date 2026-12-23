@@ -152,7 +152,7 @@ Công việc:
   - Trình duyệt **PUT file thẳng lên Google Drive** qua URL đó — không đi qua Vercel function.
   - Sau khi xong, client gửi `driveFileId` về API; API lưu tham chiếu vào Postgres (giữ đúng model `driveFileId`/`driveUrl` hiện có).
 - [ ] Giữ cơ chế **fail-closed** đã có ở Task 06: nếu Drive chưa cấu hình → 503, không âm thầm ghi local.
-- [ ] Rà soát lại tên gọi "Drive" trong biến/cột/tài liệu cho khớp thực tế (nợ ngữ nghĩa đã ghi trong PLANUPDATE).
+- [ ] Rà soát lại tên gọi "Drive" trong biến/cột/tài liệu cho khớp thực tế (nợ ngữ nghĩa còn lại).
 
 Kiểm thử:
 - [ ] Upload file lớn (>5MB, >10MB) chạy thẳng lên Drive OK, không dính giới hạn Vercel.

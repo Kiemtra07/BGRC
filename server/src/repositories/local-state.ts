@@ -53,10 +53,6 @@ export class LocalStateRepository<T> {
     return envelope;
   }
 
-  private readSnapshot(snapshotPath: string): T {
-    return this.readEnvelope(snapshotPath).data;
-  }
-
   private get lockPath(): string {
     return `${this.filePath}.lock`;
   }

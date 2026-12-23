@@ -109,18 +109,6 @@ export interface ErrorMasterItem {
   referenceDoc: string;
 }
 
-export interface EmailScheduleConfig {
-  enabled: boolean;
-  frequency: 'DAILY' | 'WEEKLY' | 'ON_OVERDUE';
-  triggerTime: string; // e.g. "08:30"
-  daysBeforeDeadline: number;
-  recipientClusters: string[];
-  emailSubjectTemplate: string;
-  emailBodyTemplate: string;
-  lastSentDate?: string;
-  logs: EmailLogEntry[];
-}
-
 export interface EmailLogEntry {
   id: string;
   sentAt: string;

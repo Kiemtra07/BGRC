@@ -108,4 +108,4 @@ Kết quả: **10/10 file, 77/77 test PASS**. Probe tạo secret tạm trong b�
 
 Tham chiếu bảo mật đã tra cứu ngày 05/09/2026: [NIST SP 800-63B-4](https://pages.nist.gov/800-63-4/sp800-63b.html) yêu cầu OTP hợp lệ chỉ được chấp nhận một lần; [OWASP CSRF Prevention](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html) giải thích SameSite là lớp bổ sung, cần cơ chế chống CSRF phù hợp với ứng dụng. Đây là cơ sở cho G2, không phải chứng nhận dự án đã tuân thủ tiêu chuẩn.
 
-Tài liệu lịch sử đối chiếu: `IMPLEMENTATION_PLAN.md`, `planup.md`, `PLANUPDATE.md`. Các nhận định cũ như chưa có Drive/MFA hoặc chưa có SQL pagination không được coi là hiện trạng nếu trái mã tại commit trên. **File này là kế hoạch; các checkbox G0–G8 chưa đánh dấu là chưa triển khai trong phiên này.**
+Tài liệu lịch sử đối chiếu: `planup.md`; `IMPLEMENTATION_PLAN.md` và `PLANUPDATE.md` đã xóa, còn trong lịch sử git. Các nhận định cũ như chưa có Drive/MFA hoặc chưa có SQL pagination không được coi là hiện trạng nếu trái mã tại commit trên. **File này là kế hoạch; các checkbox G0–G8 chưa đánh dấu là chưa triển khai trong phiên này.**

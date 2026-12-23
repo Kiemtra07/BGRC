@@ -16,8 +16,6 @@ export const ExcelTemplateImporterModal: React.FC<Props> = ({ isOpen, onClose, o
   const [channelName, setChannelName] = useState('');
   const [category, setCategory] = useState<'REGULAR_AUDIT' | 'COMPLIANCE_AML' | 'OPERATIONAL_RISK' | 'THEMATIC_AUDIT'>('THEMATIC_AUDIT');
   const [detectedHeaders, setDetectedHeaders] = useState<string[]>([]);
-  const [sampleRows, setSampleRows] = useState<any[]>([]);
-  const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [step, setStep] = useState<'UPLOAD' | 'PREVIEW' | 'MAP_CORE'>('UPLOAD');
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [generatedSchema, setGeneratedSchema] = useState<DynamicSchemaConfig | null>(null);
@@ -29,7 +27,6 @@ export const ExcelTemplateImporterModal: React.FC<Props> = ({ isOpen, onClose, o
     if (!uploadedFile) return;
 
     setFile(uploadedFile);
-    setIsAnalyzing(true);
 
     try {
       const sheetRows = await readSheet(uploadedFile);
@@ -42,22 +39,11 @@ export const ExcelTemplateImporterModal: React.FC<Props> = ({ isOpen, onClose, o
         const baseName = uploadedFile.name.replace(/\.[^/.]+$/, '').replace(/[-_]/g, ' ');
         setChannelName(`Báo cáo ${baseName}`);
         setChannelCode(`CHAN_${baseName.toUpperCase().replace(/\s+/g, '_').slice(0, 15)}`);
-
-        const rows = sheetRows.slice(1, 6).map(row => {
-          const rowObject: Record<string, unknown> = {};
-          headers.forEach((header, index) => {
-            rowObject[header] = row[index];
-          });
-          return rowObject;
-        });
-        setSampleRows(rows);
         setStep('PREVIEW');
       }
     } catch (err) {
       console.error('Error parsing excel template', err);
       setSubmitError(err instanceof Error ? err.message : 'Tệp Excel không hợp lệ.');
-    } finally {
-      setIsAnalyzing(false);
     }
   };
 

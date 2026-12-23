@@ -2337,9 +2337,6 @@ var init_local_state = __esm({
         if (envelope.schemaVersion !== 1 || envelope.data === void 0) throw new Error("invalid envelope");
         return envelope;
       }
-      readSnapshot(snapshotPath) {
-        return this.readEnvelope(snapshotPath).data;
-      }
       get lockPath() {
         return `${this.filePath}.lock`;
       }
@@ -4744,7 +4741,6 @@ function adminUsersResponse() {
 var init_projections = __esm({
   "server/src/runtime/projections.ts"() {
     "use strict";
-    init_access_control();
     init_state();
   }
 });

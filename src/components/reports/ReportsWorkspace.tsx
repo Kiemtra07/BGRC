@@ -847,8 +847,6 @@ const ReportBreakdown: React.FC<{
   {result.groups.length === 0 && <p className="p-5 text-xs text-slate-500">Không có dữ liệu phù hợp với bộ lọc.</p>}
 </div>;
 
-const fieldCategoryLabel = (field: ReportFieldDefinition): string => field.category === 'DATE' ? 'Ngày tháng' : field.category === 'FLAG' ? 'Đánh dấu' : field.category === 'MEASURE' ? 'Số liệu' : 'Phân loại';
-const metricUnitLabel = (metric: ReportMetricDefinition): string => metric.unit === 'MILLION_VND' ? 'Triệu đồng' : metric.unit === 'PERCENT' ? 'Phần trăm' : 'Số lượng';
 /** Lớp nền cho ô vượt ngưỡng; giữ ở một chỗ để bảng và thẻ không lệch màu nhau. */
 const HIGHLIGHT_CELL_CLASS: Record<'risk' | 'warn' | 'ok', string> = {
   risk: 'bg-risk-surface text-risk',

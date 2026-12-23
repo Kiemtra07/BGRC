@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Building2, Mail, ShieldCheck, UserRound, X } from 'lucide-react';
+import { Building2, Mail, ShieldCheck, X } from 'lucide-react';
 import type { OrgUnit, UpdateUserDTO, UserProfile } from '../../../shared/contracts';
 import { coplusRoleLabel } from '../../../shared/contracts';
 import { userRoleLabels } from '../../content/ui-copy';

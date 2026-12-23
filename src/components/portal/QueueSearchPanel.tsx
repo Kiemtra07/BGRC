@@ -1,7 +1,7 @@
 import React from 'react';
 import { Search, RotateCcw, SlidersHorizontal } from 'lucide-react';
 import {
-  AuditCampaign, BUSINESS_LINES, Finding, OrgUnit, RISK_LEVELS, ReportChannel,
+  AuditCampaign, BUSINESS_LINES, OrgUnit, RISK_LEVELS, ReportChannel,
   businessLineLabels, riskLevelLabels,
 } from '../../../shared/contracts';
 import { SearchableSelect, SelectOption } from '../common/SearchableSelect';

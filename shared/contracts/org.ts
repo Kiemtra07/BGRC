@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { DataScopeType } from './common';
 
 export type OrgUnitType = 'HEAD_OFFICE' | 'INTERNAL_TEAM' | 'CLUSTER' | 'BRANCH' | 'DEPARTMENT';
 

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { FileSpreadsheet, FileText, Loader2, UploadCloud, X, ShieldAlert } from 'lucide-react';
+import { FileSpreadsheet, FileText, Loader2, X, ShieldAlert } from 'lucide-react';
 import { formatDateRange } from '../../../shared/date-format';
 import { DateInput } from '../common/DateInput';
 import {

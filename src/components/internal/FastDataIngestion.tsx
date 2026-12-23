@@ -12,14 +12,10 @@ import {
   ClipboardPaste,
   FileSpreadsheet,
   CheckCircle2,
-  AlertCircle,
   Clock,
-  Layers,
-  ArrowRight,
   Database,
   RefreshCw,
   FolderOpen,
-  Info,
   X
 } from 'lucide-react';
 
@@ -54,7 +50,6 @@ export const FastDataIngestion: React.FC<FastDataIngestionProps> = ({
   const [uploadResults, setUploadResults] = useState<BatchUploadResult[]>([]);
   const [stagedCustomers, setStagedCustomers] = useState<CustomerRecord[]>([]);
   const [pastedText, setPastedText] = useState('');
-  const [selectedFileCount, setSelectedFileCount] = useState(0);
   const [channelId, setChannelId] = useState('');
   const [campaignId, setCampaignId] = useState('');
   const [campaignDraftSource, setCampaignDraftSource] = useState<CampaignImportDraft | null>(null);
@@ -86,7 +81,6 @@ export const FastDataIngestion: React.FC<FastDataIngestionProps> = ({
     if (!files || files.length === 0) return;
 
     setIsProcessing(true);
-    setSelectedFileCount(files.length);
     const results: BatchUploadResult[] = [];
     const allExtractedCusts: CustomerRecord[] = [];
 
