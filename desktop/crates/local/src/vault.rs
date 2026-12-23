@@ -108,6 +108,15 @@ impl Vault {
         Ok(Some(sealed))
     }
 
+    /// Bỏ một mục. Mục không có thì thôi.
+    pub fn delete(&self, name: &str) -> io::Result<()> {
+        let closed = self.lock();
+        match fs::remove_file(self.file(name)) {
+            Err(error) if !*closed && error.kind() != io::ErrorKind::NotFound => Err(error),
+            _ => Ok(()),
+        }
+    }
+
     pub fn destroy(&self) -> io::Result<()> {
         let mut closed = self.lock();
         *closed = true;

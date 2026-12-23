@@ -6,5 +6,5 @@ edition.workspace = true
 [dependencies]
 remote = { path = "../remote" }
 url = "2"
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Networking_WinHttp", "Win32_Security_Cryptography"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Globalization", "Win32_Networking_WinHttp", "Win32_Security_Cryptography"] }
 winreg = "0.56"

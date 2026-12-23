@@ -3,6 +3,10 @@
 //!
 //! WinHTTP bỏ qua các dòng `SOCKS` trong tệp PAC. Mạng cần SOCKS thì chọn chế độ tự điền.
 
+mod collate;
+
+pub use collate::vietnamese;
+
 use std::ffi::c_void;
 use std::ptr::{null, null_mut};
 

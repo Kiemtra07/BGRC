@@ -34,12 +34,13 @@ export function getConnectionSnapshot(): ConnectionSnapshot {
   return snapshot;
 }
 
-/** Dòng báo cho người dùng; chỉ có khi đang xem bản đã lưu. */
-export function offlineNotice(cachedAt: string | null): string | null {
+/** Dòng báo cho người dùng; chỉ có khi đang xem bản đã lưu. `keepsWork`: ứng dụng giữ thao tác để gửi sau. */
+export function offlineNotice(cachedAt: string | null, keepsWork = false): string | null {
   if (!cachedAt) return null;
   const time = new Date(cachedAt);
   if (Number.isNaN(time.getTime())) return null;
   const clock = formatClock(time);
   const day = formatDate(time);
-  return `Đang xem dữ liệu đã lưu lúc ${clock} ngày ${day} vì không kết nối được bản web. Thao tác ghi cần có mạng.`;
+  const writes = keepsWork ? 'Thao tác trên hồ sơ và chuyên đề được giữ trên máy và tự gửi khi có mạng. Báo cáo vẫn chạy và xuất được. Việc khác cần có mạng.' : 'Thao tác ghi cần có mạng.';
+  return `Đang xem dữ liệu đã lưu lúc ${clock} ngày ${day} vì không kết nối được bản web. ${writes}`;
 }

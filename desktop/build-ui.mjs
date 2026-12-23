@@ -4,7 +4,7 @@
  *   node node_modules/tsx/dist/cli.mjs desktop/build-ui.mjs
  */
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SETTINGS_PAGE, SETTINGS_SCRIPT } from '../server/src/gateway/settings-page.ts';
@@ -21,6 +21,12 @@ execFileSync(process.execPath, ['node_modules/vite/bin/vite.js', 'build', '--out
 
 const gatewayHint = 'Không gọi được cổng nội bộ. Cửa sổ chạy AuditBGS còn mở không?';
 if (!SETTINGS_SCRIPT.includes(gatewayHint)) throw new Error('Câu báo lỗi của trang cài đặt đã đổi, sửa lại build-ui.mjs.');
+
+// Đánh dấu bản giao diện của ứng dụng: nó giữ thao tác khi mất mạng, nên chữ báo khác bản Portable.
+const index = path.join(out, 'index.html');
+const page = readFileSync(index, 'utf8');
+if (!page.includes('</head>')) throw new Error('index.html không có thẻ đóng head.');
+writeFileSync(index, page.replace('</head>', '<meta name="audit-bgs-app" content="queue"></head>'));
 
 mkdirSync(path.join(out, '_gateway'), { recursive: true });
 writeFileSync(path.join(out, '_gateway', 'settings.html'), SETTINGS_PAGE);

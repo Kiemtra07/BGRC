@@ -7,3 +7,8 @@ export const GATEWAY_SETTINGS_PATH = '/_gateway/settings';
 export function behindGateway(page: Document | undefined = typeof document === 'undefined' ? undefined : document): boolean {
   return Boolean(page?.querySelector('meta[name="audit-bgs-gateway"]'));
 }
+
+/** Ứng dụng trên máy giữ thao tác lại khi mất mạng, bản Portable thì không. Thẻ do desktop/build-ui.mjs gắn. */
+export function keepsWorkOffline(page: Document | undefined = typeof document === 'undefined' ? undefined : document): boolean {
+  return Boolean(page?.querySelector('meta[name="audit-bgs-app"]'));
+}

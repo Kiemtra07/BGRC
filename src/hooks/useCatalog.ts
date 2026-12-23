@@ -13,6 +13,20 @@ export type AdminCatalogHandlers = Pick<AdminPortalProps,
   | 'onCampaignCreated' | 'onCampaignUpdated' | 'onCampaignDeleted' | 'onCampaignImportDraft' | 'onCampaignProvisionDrive'>;
 
 /**
+ * Phần danh mục cần thay sau một lượt đồng bộ. Trang cấu hình đã tải thì lấy lại bản đầy đủ, để đơn vị
+ * và loại báo cáo rút gọn của lượt khởi động không đè lên; không lấy được thì giữ phần đang có.
+ */
+export async function catalogAfterSync(
+  bootstrap: Pick<BootstrapResponse, 'channels' | 'campaigns' | 'branches'>,
+  adminLoaded: boolean,
+  loadAdmin: typeof api.getAdminBootstrap = api.getAdminBootstrap,
+): Promise<{ campaigns: AuditCampaign[]; orgUnits?: OrgUnit[]; channels?: ReportChannel[]; users?: UserProfile[] }> {
+  if (!adminLoaded) return { campaigns: bootstrap.campaigns, orgUnits: bootstrap.branches, channels: bootstrap.channels };
+  const admin = await loadAdmin().catch(() => null);
+  return admin ? { campaigns: bootstrap.campaigns, ...admin } : { campaigns: bootstrap.campaigns };
+}
+
+/**
  * Danh mục dùng chung của cả ứng dụng: kênh dữ liệu, chuyên đề, đơn vị và người dùng.
  *
  * Kênh, chuyên đề và đơn vị đến cùng lượt khởi động nên màn hồ sơ dùng ngay. Người dùng và bản đầy
@@ -51,6 +65,14 @@ export function useCatalog({ adminActive, onError }: {
     setOrgUnits(bootstrap.branches);
   }, []);
 
+  const refreshAfterSync = async (bootstrap: Pick<BootstrapResponse, 'channels' | 'campaigns' | 'branches'>) => {
+    const next = await catalogAfterSync(bootstrap, adminCatalogLoaded);
+    setCampaigns(next.campaigns);
+    if (next.orgUnits) setOrgUnits(next.orgUnits);
+    if (next.channels) setChannels(next.channels);
+    if (next.users) setUsers(next.users);
+  };
+
   /** Đăng xuất: bỏ phần chỉ dành cho quản trị để người đăng nhập sau không thấy danh sách người dùng của người trước. */
   const resetAdmin = useCallback(() => {
     setAdminCatalogLoaded(false);
@@ -86,5 +108,5 @@ export function useCatalog({ adminActive, onError }: {
     onCampaignProvisionDrive: async id => { const updated = await api.provisionCampaignDrive(id); setCampaigns(previous => previous.map(item => item.id === id ? updated : item)); },
   };
 
-  return { channels, campaigns, orgUnits, users, adminCatalogLoaded, applyBootstrap, resetAdmin, createActiveCampaign, adminHandlers };
+  return { channels, campaigns, orgUnits, users, adminCatalogLoaded, applyBootstrap, refreshAfterSync, resetAdmin, createActiveCampaign, adminHandlers };
 }

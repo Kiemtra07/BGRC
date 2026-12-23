@@ -1,13 +1,13 @@
 //! Chạy lớp dữ liệu trên máy với một bản web giả, qua một đoạn nối có thể rút ra để giả mất mạng.
 
 use std::net::SocketAddr;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use axum::extract::{Query, State};
+use axum::extract::State;
 use axum::http::{header, HeaderMap, StatusCode};
-use axum::response::{IntoResponse, Response};
+use axum::response::IntoResponse;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use remote::app::Layer;
@@ -21,73 +21,19 @@ use url::Url;
 use super::*;
 use crate::vault::tests::{everything_on_disk, FakeGuard};
 
+mod campaign;
+mod queue;
+mod report;
+mod web;
+
+use web::{failed, login, snapshot, write, Web};
+
 const APP: &str = "http://bgs.localhost";
 const PASSWORD: &str = "mat-khau-thu-nghiem";
 const EMAIL: &str = "can.bo@ngan-hang.vn";
 const CUSTOMER: &str = "Công ty Đặng Gia";
 const DAY: u64 = 86_400;
-
-#[derive(Default)]
-struct Web {
-    version: AtomicUsize,
-    snapshots: AtomicUsize,
-    reads: AtomicUsize,
-    files: AtomicUsize,
-    session_revoked: AtomicBool,
-    evidence_revoked: AtomicBool,
-    unavailable: AtomicBool,
-    old_web: AtomicBool,
-    disabled: AtomicBool,
-}
-
-fn signed_in(headers: &HeaderMap) -> bool {
-    headers.get(header::COOKIE).and_then(|value| value.to_str().ok()).is_some_and(|cookie| cookie.contains("audit_bgs_session=s1"))
-}
-
-fn failed(status: StatusCode, code: &str) -> Response {
-    (status, Json(json!({ "code": code, "detail": "lỗi từ bản web giả" }))).into_response()
-}
-
-async fn login(Json(form): Json<Value>) -> Response {
-    if form["password"] != PASSWORD {
-        return failed(StatusCode::UNAUTHORIZED, "INVALID_CREDENTIALS");
-    }
-    let cookie = [(header::SET_COOKIE, "audit_bgs_session=s1; Path=/; HttpOnly")];
-    (cookie, Json(json!({ "user": { "id": "u1", "email": EMAIL }, "expiresAt": "2030-01-01T00:00:00Z" }))).into_response()
-}
-
-fn detail(web: &Web, id: &str) -> Value {
-    json!({
-        "id": id, "cif": "10482910", "branchCode": "635", "errorCode": "TD01.01", "workflowStatus": "PENDING",
-        "customerName": format!("{CUSTOMER} v{}", web.version.load(Ordering::SeqCst)), "exposureAmount": 10, "createdAt": "2026-06-01T00:00:00Z",
-        "evidences": [{ "driveFileId": "d1", "status": if web.evidence_revoked.load(Ordering::SeqCst) { "REVOKED" } else { "AVAILABLE" } }], "history": [],
-    })
-}
-
-async fn snapshot(State(web): State<Arc<Web>>, headers: HeaderMap, Query(query): Query<std::collections::HashMap<String, String>>) -> Response {
-    web.snapshots.fetch_add(1, Ordering::SeqCst);
-    if web.old_web.load(Ordering::SeqCst) {
-        return failed(StatusCode::NOT_FOUND, "NOT_FOUND");
-    }
-    if web.disabled.load(Ordering::SeqCst) {
-        return failed(StatusCode::FORBIDDEN, "USER_DISABLED");
-    }
-    if web.session_revoked.load(Ordering::SeqCst) || !signed_in(&headers) {
-        return failed(StatusCode::UNAUTHORIZED, "AUTH_REQUIRED");
-    }
-    // Hai trang, mỗi trang một hồ sơ, để đường ghép trang được chạy thật.
-    let second = query.get("after").map(String::as_str) == Some("f1");
-    let (rank, id) = if second { (0, "f2") } else { (1, "f1") };
-    let mut page = json!({
-        "schema": 1, "takenAt": "2026-12-23T01:02:03.000Z", "total": 2, "next": if second { Value::Null } else { json!("f1") },
-        "items": [{ "rank": rank, "detail": detail(&web, id), "approvalRoute": { "findingId": id } }],
-    });
-    if !second {
-        page["me"] = json!({ "user": { "id": "u1", "email": EMAIL } });
-        page["bootstrap"] = json!({ "channels": [], "campaigns": [{ "id": "c1" }], "branches": [], "summary": {}, "work": { "items": [] } });
-    }
-    Json(page).into_response()
-}
+const OTHER_EMAIL: &str = "nguoi.khac@ngan-hang.vn";
 
 fn web_router(web: Arc<Web>) -> Router {
     Router::new()
@@ -95,7 +41,7 @@ fn web_router(web: Arc<Web>) -> Router {
         .route("/api/v1/auth/logout", post(|| async { StatusCode::NO_CONTENT }))
         .route("/api/v1/sync/snapshot", get(snapshot))
         .route("/api/v1/me", get(|headers: HeaderMap| async move {
-            if signed_in(&headers) { Json(json!({ "user": "web" })).into_response() } else { failed(StatusCode::UNAUTHORIZED, "AUTH_REQUIRED") }
+            if headers.get(header::COOKIE).is_some() { Json(json!({ "user": "web" })).into_response() } else { failed(StatusCode::UNAUTHORIZED, "AUTH_REQUIRED") }
         }))
         .route("/api/v1/findings", get(|State(web): State<Arc<Web>>| async move {
             web.reads.fetch_add(1, Ordering::SeqCst);
@@ -115,6 +61,7 @@ fn web_router(web: Arc<Web>) -> Router {
             ([(header::CONTENT_TYPE, "application/pdf"), (header::CONTENT_DISPOSITION, "inline; filename=\"a.pdf\"")], "%PDF noi dung")
         }))
         .route("/api/v1/me/drafts/:scope", get(|| async { Json(json!({ "scope": "x", "drafts": { "a": 1 } })) }))
+        .fallback(write)
         .with_state(web.clone())
         // Proxy cơ quan hoặc nền tảng trả 503 khi bản web không chạy.
         .layer(axum::middleware::from_fn(move |request, next: axum::middleware::Next| {
@@ -192,6 +139,8 @@ impl Bench {
         let clock = self.clock.clone();
         Desktop::new(forwarder, self.vaults(), Arc::new(FakeGuard(5)), Arc::new(move || clock.load(Ordering::SeqCst)))
             .with_write_delay(Duration::from_secs(3600))
+            // Thứ tự tiếng Việt thật đã có bộ so sánh với web kiểm; ở đây thứ tự nào cũng được.
+            .with_collation(Arc::new(|left: &str, right: &str| left.cmp(right)))
     }
 
     fn vaults(&self) -> std::path::PathBuf {
@@ -497,4 +446,15 @@ async fn another_page_gets_nothing_from_the_machine() {
         assert_eq!(response.status, 403, "{method} {path}");
     }
     assert_eq!(read(&app, "/_app/khac").await.status, 404);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn running_or_exporting_a_report_does_not_count_as_changing_data() {
+    let bench = Bench::new().await;
+    let app = bench.open();
+    sign_in(&app, PASSWORD).await;
+    for path in ["/api/v1/reports/runs", "/api/v1/reports/drill", "/api/v1/reports/exports"] {
+        call(&app, "POST", path, json!({})).await;
+        assert_eq!(app.status()["sync"]["stale"], false, "{path}");
+    }
 }

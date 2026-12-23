@@ -1069,7 +1069,7 @@ function reportHighlightTone(value, format) {
   const hit = rule.operator === "gt" ? value > rule.value : rule.operator === "gte" ? value >= rule.value : rule.operator === "lt" ? value < rule.value : value <= rule.value;
   return hit ? rule.tone : void 0;
 }
-var ReportFilterSchema, ReportColumnSchema, REPORT_FIELD_KEYS, ReportFieldKeySchema, REPORT_OPERATOR_KEYS, ReportOperatorKeySchema, REPORT_METRIC_KEYS, ReportMetricKeySchema, TEXT_OPERATORS, ENUM_OPERATORS, RANGE_OPERATORS, REPORT_FIELD_CATALOG, REPORT_OPERATOR_CATALOG, isHiddenForRoles, REPORT_METRIC_CATALOG, firstDuplicateLabel, ReportHiddenRoleSchema, ReportCatalogFieldConfigurationInputSchema, ReportCatalogMetricConfigurationInputSchema, UpdateReportCatalogConfigurationSchema, ReportRuleValueSchema, ReportFilterRuleSchema, ReportRunRequestSchema, REPORT_HIGHLIGHT_TONES, ReportMetricFormatSchema, ReportPresentationOptionsSchema, ReportExportSectionSchema, ReportExportRequestSchema, REPORT_DEFINITION_VISIBILITIES, ReportDefinitionVisibilitySchema, ReportShareRoleSchema, CreateReportDefinitionSchema, UpdateReportDefinitionSchema, CreateDashboardDefinitionSchema, ReportDrillRequestSchema, preset, REPORT_PRESETS;
+var ReportFilterSchema, ReportColumnSchema, REPORT_FIELD_KEYS, ReportFieldKeySchema, REPORT_OPERATOR_KEYS, ReportOperatorKeySchema, REPORT_METRIC_KEYS, ReportMetricKeySchema, TEXT_OPERATORS, ENUM_OPERATORS, RANGE_OPERATORS, REPORT_FIELD_CATALOG, REPORT_OPERATOR_CATALOG, isHiddenForRoles, REPORT_METRIC_CATALOG, firstDuplicateLabel, ReportHiddenRoleSchema, ReportCatalogFieldConfigurationInputSchema, ReportCatalogMetricConfigurationInputSchema, UpdateReportCatalogConfigurationSchema, ReportRuleValueSchema, ReportFilterRuleSchema, ReportRunRequestSchema, REPORT_HIGHLIGHT_TONES, ReportMetricFormatSchema, ReportPresentationOptionsSchema, ReportExportSectionSchema, ReportExportRequestSchema, REPORT_DEFINITION_VISIBILITIES, ReportDefinitionVisibilitySchema, ReportShareRoleSchema, CreateReportDefinitionSchema, UpdateReportDefinitionSchema, CreateDashboardDefinitionSchema, ReportExportLogSchema, ReportDrillRequestSchema, preset, REPORT_PRESETS;
 var init_dashboards = __esm({
   "shared/contracts/dashboards.ts"() {
     "use strict";
@@ -1413,6 +1413,8 @@ var init_dashboards = __esm({
       "VIEWER"
     ]);
     CreateReportDefinitionSchema = z13.object({
+      /** Ứng dụng trên máy đặt mã trước để lưu được khi mất mạng và gửi lại không sinh bản thứ hai. */
+      id: z13.string().regex(/^report-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/).optional(),
       name: z13.string().trim().min(3).max(150),
       description: z13.string().trim().max(500).optional(),
       filters: ReportFilterSchema.default({}),
@@ -1455,6 +1457,13 @@ var init_dashboards = __esm({
       if (dashboard.visibility === "ROLE_SHARED" && dashboard.sharedWithRoles.length === 0) {
         context.addIssue({ code: z13.ZodIssueCode.custom, path: ["sharedWithRoles"], message: "Ch\u1ECDn \xEDt nh\u1EA5t m\u1ED9t vai tr\xF2 \u0111\u01B0\u1EE3c xem dashboard chia s\u1EBB" });
       }
+    });
+    ReportExportLogSchema = z13.object({
+      format: z13.enum(["csv", "html", "xlsx"]),
+      section: ReportExportSectionSchema,
+      rowCount: z13.number().int().min(0).max(1e6),
+      takenAt: z13.string().datetime(),
+      exportedAt: z13.string().datetime()
     });
     ReportDrillRequestSchema = z13.object({
       query: ReportRunRequestSchema,
@@ -1605,7 +1614,10 @@ var init_campaigns = __esm({
       branchCodes: z14.array(z14.string().trim().min(1)).min(1),
       reportChannelIds: z14.array(z14.string().trim().min(1)).min(1)
     });
-    CreateAuditCampaignSchema = CampaignInputSchema.superRefine(validateCampaignInput);
+    CreateAuditCampaignSchema = CampaignInputSchema.extend({
+      /** Ứng dụng trên máy đặt mã trước để tạo được khi mất mạng và gửi lại không sinh bản thứ hai. */
+      id: z14.string().regex(/^campaign-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/).optional()
+    }).superRefine(validateCampaignInput);
     UpdateAuditCampaignSchema = CampaignInputSchema.partial().extend({
       expectedVersion: z14.number().int().positive(),
       status: z14.enum(["DRAFT", "ACTIVE", "CLOSED", "ARCHIVED"]).optional()
@@ -3126,14 +3138,14 @@ function inspectOoxmlArchive(bytes) {
   const paths = /* @__PURE__ */ new Set();
   for (let index = 0; index < entryCount; index += 1) {
     if (offset + 46 > centralDirectoryEnd || bytes.readUInt32LE(offset) !== 33639248) rejectUnsafeArchive();
-    const flags = bytes.readUInt16LE(offset + 8);
+    const flags2 = bytes.readUInt16LE(offset + 8);
     const compressedSize = bytes.readUInt32LE(offset + 20);
     const uncompressedSize = bytes.readUInt32LE(offset + 24);
     const fileNameLength = bytes.readUInt16LE(offset + 28);
     const extraLength = bytes.readUInt16LE(offset + 30);
     const commentLength = bytes.readUInt16LE(offset + 32);
     const nextOffset = offset + 46 + fileNameLength + extraLength + commentLength;
-    if ((flags & 1) !== 0 || nextOffset > centralDirectoryEnd) rejectUnsafeArchive();
+    if ((flags2 & 1) !== 0 || nextOffset > centralDirectoryEnd) rejectUnsafeArchive();
     const localHeaderOffset = bytes.readUInt32LE(offset + 42);
     if (localHeaderOffset + 30 > centralDirectoryOffset || bytes.readUInt32LE(localHeaderOffset) !== 67324752) rejectUnsafeArchive();
     const localFileNameLength = bytes.readUInt16LE(localHeaderOffset + 26);
@@ -4748,15 +4760,18 @@ var init_directory = __esm({
 });
 
 // server/src/routes/admin-catalog.ts
+function adminCatalog() {
+  const lookup = buildOrgUnitLookup();
+  return {
+    users: adminUsersResponse(),
+    orgUnits: appState.orgUnits.map((unit) => projectOrgUnit(unit, lookup)),
+    channels: appState.reportChannels
+  };
+}
 function registerAdminCatalogRoutes(app2) {
   app2.get("/api/v1/admin/bootstrap", async (req) => {
     requireCatalogManager(getCurrentUser(req));
-    const lookup = buildOrgUnitLookup();
-    return {
-      users: adminUsersResponse(),
-      orgUnits: appState.orgUnits.map((unit) => projectOrgUnit(unit, lookup)),
-      channels: appState.reportChannels
-    };
+    return adminCatalog();
   });
   app2.post("/api/v1/admin/report-spreadsheets", async (req) => {
     requireCatalogManager(getCurrentUser(req));
@@ -6888,25 +6903,25 @@ function mergeFindingChanges(input) {
     { findings: remoteArray }
   ).findings;
   const mergedById = new Map(merged.map((finding) => [finding.id, finding]));
-  const outcome = { writes: [], deletedIds: [], adopted: [], droppedIds: [] };
+  const outcome2 = { writes: [], deletedIds: [], adopted: [], droppedIds: [] };
   for (const id of touched) {
     const mergedFinding = mergedById.get(id);
     const result = mergedFinding && normalize2(mergedFinding);
     const remoteRow = remote.get(id);
     const underDatabase = remoteRow?.finding ?? baseline2.get(id)?.finding;
     if (!result) {
-      outcome.droppedIds.push(id);
-      if (underDatabase) outcome.deletedIds.push(id);
+      outcome2.droppedIds.push(id);
+      if (underDatabase) outcome2.deletedIds.push(id);
       continue;
     }
     const evidenceCount = evidenceCounts.get(id) ?? 0;
     const databaseCount = remoteRow ? remoteRow.evidenceCount : baseline2.get(id)?.evidenceCount;
     if (!underDatabase || !sameJsonValue(result, underDatabase) || evidenceCount !== databaseCount) {
-      outcome.writes.push({ finding: result, evidenceCount });
+      outcome2.writes.push({ finding: result, evidenceCount });
     }
-    if (changedById.has(id) || remoteRow) outcome.adopted.push({ finding: result, evidenceCount });
+    if (changedById.has(id) || remoteRow) outcome2.adopted.push({ finding: result, evidenceCount });
   }
-  return outcome;
+  return outcome2;
 }
 var init_finding_record_merge = __esm({
   "server/src/state/finding-record-merge.ts"() {
@@ -7000,16 +7015,16 @@ async function mergeFindingsWithin(client, diff, mergedEvidences) {
     normalize: toWorkingCopy
   });
 }
-async function writeFindingsWithin(client, outcome, version) {
-  await requireRecords().writeWithin(client, outcome.writes, outcome.deletedIds, version);
+async function writeFindingsWithin(client, outcome2, version) {
+  await requireRecords().writeWithin(client, outcome2.writes, outcome2.deletedIds, version);
 }
-function adoptFindingOutcome(outcome, version) {
-  if (outcome.adopted.length > 0 || outcome.droppedIds.length > 0) {
-    applyToMemory(outcome.adopted.map((item) => item.finding), outcome.droppedIds);
+function adoptFindingOutcome(outcome2, version) {
+  if (outcome2.adopted.length > 0 || outcome2.droppedIds.length > 0) {
+    applyToMemory(outcome2.adopted.map((item) => item.finding), outcome2.droppedIds);
   }
-  for (const id of outcome.droppedIds) baseline.delete(id);
-  setBaseline(outcome.adopted);
-  for (const write of outcome.writes) {
+  for (const id of outcome2.droppedIds) baseline.delete(id);
+  setBaseline(outcome2.adopted);
+  for (const write of outcome2.writes) {
     const entry = baseline.get(write.finding.id);
     if (entry) entry.evidenceCount = write.evidenceCount;
     else baseline.set(write.finding.id, { finding: structuredClone(write.finding), evidenceCount: write.evidenceCount });
@@ -7343,6 +7358,11 @@ function registerAdminCampaignRoutes(app2) {
     const user = getCurrentUser(req);
     requireCatalogManager(user);
     const body = CreateAuditCampaignSchema.parse(req.body);
+    const made = body.id ? appState.auditCampaigns.find((item) => item.id === body.id) : void 0;
+    if (made) {
+      if (made.createdByUserId !== user.id) throw new HttpProblem(409, "CAMPAIGN_ID_EXISTS", "Chuy\xEAn \u0111\u1EC1 n\xE0y \u0111\xE3 c\xF3", "T\u1EA1o l\u1EA1i chuy\xEAn \u0111\u1EC1 \u0111\u1EC3 l\u1EA5y m\xE3 m\u1EDBi.");
+      return reply.code(200).send(made);
+    }
     if (appState.auditCampaigns.some((item) => item.code.toLocaleLowerCase("vi-VN") === body.code.toLocaleLowerCase("vi-VN"))) {
       throw new HttpProblem(409, "CAMPAIGN_CODE_EXISTS", "M\xE3 chuy\xEAn \u0111\u1EC1 \u0111\xE3 t\u1ED3n t\u1EA1i", "H\xE3y s\u1EED d\u1EE5ng m\xE3 chuy\xEAn \u0111\u1EC1 kh\xE1c.");
     }
@@ -7352,7 +7372,7 @@ function registerAdminCampaignRoutes(app2) {
     const now = (/* @__PURE__ */ new Date()).toISOString();
     const campaign = {
       ...body,
-      id: `campaign-${crypto14.randomUUID()}`,
+      id: body.id ?? `campaign-${crypto14.randomUUID()}`,
       status: "DRAFT",
       driveProvisionStatus: "NOT_CONFIGURED",
       version: 1,
@@ -7368,6 +7388,8 @@ function registerAdminCampaignRoutes(app2) {
     const user = getCurrentUser(req);
     requireCatalogManager(user);
     const body = UpdateAuditCampaignSchema.parse(req.body);
+    const idempotency = req.headers["idempotency-key"] ? await idempotencyContext(req, user, body) : void 0;
+    if (idempotency?.replay) return idempotency.replay;
     const index = appState.auditCampaigns.findIndex((item) => item.id === req.params.id);
     if (index < 0) throw new HttpProblem(404, "CAMPAIGN_NOT_FOUND", "Kh\xF4ng t\xECm th\u1EA5y chuy\xEAn \u0111\u1EC1", "Chuy\xEAn \u0111\u1EC1 kh\xF4ng t\u1ED3n t\u1EA1i.");
     const current = appState.auditCampaigns[index];
@@ -7380,9 +7402,10 @@ function registerAdminCampaignRoutes(app2) {
       }
     }
     const { expectedVersion: _expectedVersion, ...changes } = body;
-    appState.auditCampaigns[index] = { ...current, ...changes, version: current.version + 1, updatedAt: (/* @__PURE__ */ new Date()).toISOString() };
-    await persistLocalState();
-    return appState.auditCampaigns[index];
+    const next = { ...current, ...changes, version: current.version + 1, updatedAt: (/* @__PURE__ */ new Date()).toISOString() };
+    appState.auditCampaigns[index] = next;
+    await persistLocalState(idempotency ? { completeIdempotency: { context: idempotency, response: next } } : {});
+    return next;
   });
   app2.delete("/api/v1/admin/campaigns/:id", async (req, reply) => {
     requireCatalogManager(getCurrentUser(req));
@@ -7496,6 +7519,7 @@ var init_admin_campaigns = __esm({
     init_access_control();
     init_apps_script_drive();
     await init_persistence();
+    await init_idempotency();
     init_finding_store();
   }
 });
@@ -10421,7 +10445,7 @@ function renderReportHtml(report) {
   </style>
 </head>
 <body><main>
-  <header><h1>${xmlEscape2(report.title || "B\xE1o c\xE1o Audit BGS")}</h1><p>${report.section === "detail" ? "D\xF2ng chi ti\u1EBFt t\u1EEBng h\u1ED3 s\u01A1" : "B\u1EA3ng \u0111ang xem"} theo ph\u1EA1m vi d\u1EEF li\u1EC7u \u0111\u01B0\u1EE3c c\u1EA5p${report.scope ? `: ${xmlEscape2(report.scope)}` : ""}.</p><div class="meta"><span class="tag">Th\u1EDDi \u0111i\u1EC3m xu\u1EA5t: ${xmlEscape2(new Date(report.generatedAt).toLocaleString("vi-VN"))}</span><span class="tag">${report.matchedCount} h\u1ED3 s\u01A1 ph\xF9 h\u1EE3p</span>${report.generatedBy ? `<span class="tag">Ng\u01B0\u1EDDi xu\u1EA5t: ${xmlEscape2(report.generatedBy)}</span>` : ""}</div></header>
+  <header><h1>${xmlEscape2(report.title || "B\xE1o c\xE1o Audit BGS")}</h1><p>${report.section === "detail" ? "D\xF2ng chi ti\u1EBFt t\u1EEBng h\u1ED3 s\u01A1" : "B\u1EA3ng \u0111ang xem"} theo ph\u1EA1m vi d\u1EEF li\u1EC7u \u0111\u01B0\u1EE3c c\u1EA5p${report.scope ? `: ${xmlEscape2(report.scope)}` : ""}.</p><div class="meta"><span class="tag">Th\u1EDDi \u0111i\u1EC3m xu\u1EA5t: ${xmlEscape2(formatDateTime(report.generatedAt, { seconds: true }))}</span><span class="tag">${report.matchedCount} h\u1ED3 s\u01A1 ph\xF9 h\u1EE3p</span>${report.generatedBy ? `<span class="tag">Ng\u01B0\u1EDDi xu\u1EA5t: ${xmlEscape2(report.generatedBy)}</span>` : ""}</div></header>
   <section><h2>T\u1ED5ng quan</h2><div class="metrics">${report.summary.map((item) => `<div class="metric"><span>${xmlEscape2(item.label)}</span><strong>${xmlEscape2(htmlValue(item.value))}</strong></div>`).join("")}</div>
     <h3>\u0110i\u1EC1u ki\u1EC7n \xE1p d\u1EE5ng</h3><ul class="filters">${(report.filters.length ? report.filters : ["Kh\xF4ng c\xF3 \u0111i\u1EC1u ki\u1EC7n l\u1ECDc"]).map((item) => `<li>${xmlEscape2(item)}</li>`).join("")}</ul></section>
   ${report.section === "detail" ? "" : `<section><h2>Ph\xE2n t\xEDch theo ${xmlEscape2(report.groupLabel)}</h2>${renderTable(report.groupColumns, report.groupRows)}</section>`}
@@ -10457,6 +10481,15 @@ function canAccessReportDefinition(user, definition) {
 }
 function canAccessDashboardDefinition(user, definition) {
   return user.roles.includes("ADMIN") || definition.createdByUserId === user.id || definition.visibility === "ROLE_SHARED" && definition.sharedWithRoles.some((role) => user.roles.includes(role));
+}
+function dashboardsFor(user) {
+  return appState.dashboardDefinitions.filter((definition) => canAccessDashboardDefinition(user, definition)).map((definition) => ({
+    ...definition,
+    reportDefinitionIds: definition.reportDefinitionIds.filter((id) => {
+      const report = appState.reportDefinitions.find((item) => item.id === id);
+      return report ? canAccessReportDefinition(user, report) : false;
+    })
+  })).filter((definition) => definition.reportDefinitionIds.length > 0);
 }
 function csvCell(value) {
   const raw = String(value ?? "").replace(/\r?\n/g, " ");
@@ -10808,11 +10841,16 @@ function registerReportRoutes(app2) {
   app2.post("/api/v1/reports/definitions", async (req, reply) => {
     const user = getCurrentUser(req);
     const body = CreateReportDefinitionSchema.parse(req.body);
+    const made = body.id ? appState.reportDefinitions.find((item) => item.id === body.id) : void 0;
+    if (made) {
+      if (made.createdByUserId !== user.id) throw new HttpProblem(409, "REPORT_DEFINITION_ID_EXISTS", "M\u1EABu b\xE1o c\xE1o n\xE0y \u0111\xE3 c\xF3", "L\u01B0u l\u1EA1i m\u1EABu \u0111\u1EC3 l\u1EA5y m\xE3 m\u1EDBi.");
+      return reply.code(200).send(made);
+    }
     if (body.query) assertReportConfigurationAvailable(body.query, body.exportColumns);
     assertSharedRolesCanRun(body.query, body.exportColumns, body.visibility === "ROLE_SHARED" ? body.sharedWithRoles : []);
     const now = (/* @__PURE__ */ new Date()).toISOString();
     const definition = {
-      id: `report-${crypto22.randomUUID()}`,
+      id: body.id ?? `report-${crypto22.randomUUID()}`,
       name: body.name,
       description: body.description,
       filters: body.filters,
@@ -10871,14 +10909,7 @@ function registerReportRoutes(app2) {
     return reply.code(204).send();
   });
   app2.get("/api/v1/reports/dashboards", async (req) => {
-    const user = getCurrentUser(req);
-    return appState.dashboardDefinitions.filter((definition) => canAccessDashboardDefinition(user, definition)).map((definition) => ({
-      ...definition,
-      reportDefinitionIds: definition.reportDefinitionIds.filter((id) => {
-        const report = appState.reportDefinitions.find((item) => item.id === id);
-        return report ? canAccessReportDefinition(user, report) : false;
-      })
-    })).filter((definition) => definition.reportDefinitionIds.length > 0);
+    return dashboardsFor(getCurrentUser(req));
   });
   app2.post("/api/v1/reports/dashboards", async (req, reply) => {
     const user = getCurrentUser(req);
@@ -11065,6 +11096,20 @@ function registerReportRoutes(app2) {
     }
     return sendFile("xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet").send(await renderReportXlsx(report));
   });
+  app2.post("/api/v1/reports/exports/log", async (req, reply) => {
+    const user = getCurrentUser(req);
+    const body = ReportExportLogSchema.parse(req.body);
+    const idempotency = req.headers["idempotency-key"] ? await idempotencyContext(req, user, body) : void 0;
+    if (idempotency?.replay) return reply.code(204).send();
+    recordUserSecurityEvent(req, user, {
+      type: "DATA_REPORT_EXPORTED",
+      outcome: "SUCCESS",
+      detail: `Xu\u1EA5t b\xE1o c\xE1o ${body.format.toUpperCase()} tr\xEAn m\xE1y g\u1ED3m ${body.rowCount} d\xF2ng (d\u1EEF li\u1EC7u t\xEDnh \u0111\u1EBFn ${formatDateTime(body.takenAt)}, xu\u1EA5t l\xFAc ${formatDateTime(body.exportedAt)}).`
+    });
+    await flushSecurityEvents();
+    if (idempotency) await rememberIdempotentResponse(idempotency, { logged: true }, 204);
+    return reply.code(204).send();
+  });
   app2.get("/api/v1/reports/summary", async (req) => {
     const filters = ReportFilterSchema.parse(req.query);
     const scoped = applyReportFilters(await readScopedFindingsForAnalytics(getCurrentUser(req)), filters);
@@ -11153,6 +11198,7 @@ var init_reports = __esm({
     init_finding_support();
     await init_persistence();
     await init_dashboard_summary();
+    await init_idempotency();
   }
 });
 
@@ -12095,7 +12141,7 @@ function validateApproverSelections(finding, workflowType, actor, selections) {
     chosen = pinStageApprover(chosen, stage, selected, assignedAt);
   }
 }
-function buildFindingApprovalRoute(finding) {
+function buildFindingApprovalRoute(finding, history = appState.workflowEvents.filter((event) => event.findingId === finding.id)) {
   const pinnedVersion = appState.reportChannelVersions.find((version) => version.id === finding.channelVersionId);
   const configuredType = configuredWorkflowTypeOf(finding);
   const workflowType = workflowTypeOf(finding);
@@ -12115,7 +12161,6 @@ function buildFindingApprovalRoute(finding) {
     if (statusCode === "SUBMITTED_INTERNAL") return nameOf(finding.approvalRoute?.internalApproverUserId);
     return void 0;
   };
-  const history = appState.workflowEvents.filter((event) => event.findingId === finding.id);
   const isClosed = finding.workflowStatus === "WAIVED_RESOLVED";
   const isReturned = finding.workflowStatus === "REJECTED";
   const activeStatus = isReturned ? stages[0].statusCode : finding.workflowStatus;
@@ -12227,6 +12272,137 @@ function evidenceOrphanRetentionMs() {
   const hours = Number.isFinite(configuredHours) ? Math.min(168, Math.max(1, Math.floor(configuredHours))) : 24;
   return hours * 60 * 60 * 1e3;
 }
+function canAddSubItem(finding, user) {
+  return SUB_ITEM_AUTHORS.some((role) => user.roles.includes(role)) && finding.workflowStatus !== "WAIVED_RESOLVED";
+}
+function canAddEvidence(finding, user) {
+  return user.roles.includes("BRANCH_INPUT") && canManageEvidenceAtBranch(finding.workflowStatus);
+}
+function canToggleSpecialCase(finding, user) {
+  return SPECIAL_CASE_ROLES.some((role) => user.roles.includes(role)) && findingStore.byCustomer(finding.branchCode, finding.cif).map((item) => item.id === finding.id ? finding : item).every((item) => item.workflowStatus === "PENDING" || item.workflowStatus === "REJECTED");
+}
+function subItemReviewDenial(finding, user) {
+  const branchReview = user.roles.includes("BRANCH_CONTROLLER") && finding.workflowStatus === "SUBMITTED_BRANCH";
+  const branchLeaderReview = user.roles.includes("BRANCH_LEADER") && finding.workflowStatus === "SUBMITTED_BRANCH_LEADER";
+  const internalReview = user.roles.some((role) => ["SUPERVISOR", "INTERNAL_APPROVER"].includes(role)) && finding.workflowStatus === "SUBMITTED_INTERNAL";
+  if (!branchReview && !branchLeaderReview && !internalReview) {
+    return new HttpProblem(409, "SUB_ITEM_REVIEW_NOT_ALLOWED", "Ch\u01B0a \u0111\u1EBFn b\u01B0\u1EDBc \u0111\xE1nh gi\xE1 \xFD sai s\xF3t", "T\xE0i kho\u1EA3n ho\u1EB7c tr\u1EA1ng th\xE1i h\u1ED3 s\u01A1 kh\xF4ng ph\xF9 h\u1EE3p \u0111\u1EC3 \u0111\xE1nh gi\xE1 t\u1EEBng \xFD sai s\xF3t.");
+  }
+  const reviewStage = approvalStageForStatus(finding.workflowStatus);
+  const assignedReviewer = reviewStage ? pinnedApproverForStage(finding.approvalRoute, reviewStage) : void 0;
+  if (assignedReviewer && assignedReviewer !== user.id) {
+    return new HttpProblem(403, "APPROVER_NOT_ASSIGNED", "H\u1ED3 s\u01A1 \u0111\xE3 giao cho ng\u01B0\u1EDDi kh\xE1c", "Ch\u1EC9 ng\u01B0\u1EDDi \u0111\u01B0\u1EE3c giao duy\u1EC7t b\u01B0\u1EDBc n\xE0y m\u1EDBi \u0111\xE1nh gi\xE1 \u0111\u01B0\u1EE3c c\xE1c \xFD sai s\xF3t.");
+  }
+  return null;
+}
+function submitRouteOptionsFor(finding, user) {
+  if (!user.roles.includes("BRANCH_INPUT") || finding.workflowStatus !== "PENDING" && finding.workflowStatus !== "REJECTED") {
+    return { steps: [], addableSteps: [], addedStages: [] };
+  }
+  const configuredType = configuredWorkflowTypeOf(finding);
+  const isSpecialCase = Boolean(finding.isSpecialCase);
+  const defaultNames = new Map(defaultWorkflowConfig(finding.channelId, "THREE_TIER").stages.flatMap((step) => {
+    const stage = approvalStageForStatus(step.statusCode);
+    return stage ? [[stage, step.stageName]] : [];
+  }));
+  const stageNames = new Map(buildFindingApprovalRoute(finding).steps.flatMap((step) => {
+    const stage = approvalStageForStatus(step.statusCode);
+    return stage ? [[stage, step.stageName]] : [];
+  }));
+  const previous = finding.approvalRoute;
+  const suggestedSoFar = /* @__PURE__ */ new Set();
+  const describeStage = (stage) => {
+    const eligible = eligibleRecipientsForStage(finding, stage, user.id, void 0, appState.appUsers);
+    const isHeadOffice = stage === "INTERNAL_APPROVER";
+    const pinned = pinnedApproverForStage(previous, stage);
+    const suggested = eligible.find((candidate) => candidate.id === pinned && !suggestedSoFar.has(candidate.id)) ?? (isHeadOffice ? void 0 : eligible.find((candidate) => !suggestedSoFar.has(candidate.id)));
+    if (suggested) suggestedSoFar.add(suggested.id);
+    return {
+      stage,
+      stageName: stageNames.get(stage) ?? defaultNames.get(stage) ?? handoverStageLabels[stage],
+      options: eligible.map((candidate) => ({ id: candidate.id, fullName: candidate.fullName, department: candidate.department })),
+      suggestedUserId: suggested?.id,
+      allowSharedQueue: isHeadOffice
+    };
+  };
+  const baseStages = routeStagesFor(configuredType, isSpecialCase);
+  const steps = baseStages.map(describeStage);
+  const addableSteps = addableStagesFor(configuredType, isSpecialCase).map(describeStage);
+  const addedStages = routeStagesFor(workflowTypeOf(finding), isSpecialCase).filter((stage) => !baseStages.includes(stage));
+  return { steps, addableSteps, addedStages };
+}
+function nextApproversFor(finding, user) {
+  const forwardingRoles = {
+    PENDING: "BRANCH_INPUT",
+    REJECTED: "BRANCH_INPUT",
+    SUBMITTED_BRANCH: "BRANCH_CONTROLLER",
+    SUBMITTED_BRANCH_LEADER: "BRANCH_LEADER"
+  };
+  const forwardingRole = forwardingRoles[finding.workflowStatus];
+  if (!forwardingRole || !user.roles.includes(forwardingRole)) return { options: [], allowSharedQueue: false };
+  const nextStatus = workflowService.nextStatusAfterForward(finding, workflowTypeOf(finding));
+  const stage = nextStatus && approvalStageForStatus(nextStatus);
+  if (!stage) return { options: [], allowSharedQueue: false };
+  const eligible = eligibleRecipientsForStage(finding, stage, user.id, finding.approvalRoute, appState.appUsers);
+  const route = finding.approvalRoute;
+  const pinnedUserId = stage === "BRANCH_CONTROLLER" ? route?.branchControllerUserId : stage === "BRANCH_LEADER" ? route?.branchLeaderUserId : route?.internalApproverUserId;
+  const isHeadOffice = stage === "INTERNAL_APPROVER";
+  const suggestedUserId = eligible.some((candidate) => candidate.id === pinnedUserId) ? pinnedUserId : isHeadOffice ? void 0 : eligible[0]?.id;
+  return {
+    stage,
+    options: eligible.map((candidate) => ({ id: candidate.id, fullName: candidate.fullName, department: candidate.department })),
+    suggestedUserId,
+    allowSharedQueue: isHeadOffice
+  };
+}
+function submittedFinding(finding, dto, user) {
+  const configuredType = configuredWorkflowTypeOf(finding);
+  const selections = dto.approverSelections ?? {};
+  const workflowType = submitWorkflowType(configuredType, selections);
+  let candidate = finding;
+  if (workflowType !== "ONE_TIER") {
+    const controllerUserId = selections.BRANCH_CONTROLLER ?? requireEligibleRecipient(
+      dto.nextApproverUserId,
+      eligibleRecipientsForStage(finding, "BRANCH_CONTROLLER", user.id, void 0, appState.appUsers)
+    );
+    const approvalRoute = resolveApprovalRoute(finding, workflowType, user, appState.appUsers, (/* @__PURE__ */ new Date()).toISOString(), {
+      controllerUserId,
+      leaderUserId: selections.BRANCH_LEADER,
+      internalApproverUserId: selections.INTERNAL_APPROVER,
+      previous: finding.approvalRoute
+    });
+    if (!approvalRoute) {
+      throw new HttpProblem(409, "APPROVAL_ROUTE_UNRESOLVED", "Ch\u01B0a x\xE1c \u0111\u1ECBnh \u0111\u01B0\u1EE3c tuy\u1EBFn duy\u1EC7t", "Chi nh\xE1nh ch\u01B0a c\xF3 ng\u01B0\u1EDDi ki\u1EC3m so\xE1t ho\u1EB7c l\xE3nh \u0111\u1EA1o ph\xF9 h\u1EE3p \u0111\u1EC3 nh\u1EADn h\u1ED3 s\u01A1. H\xE3y b\u1ED5 sung ng\u01B0\u1EDDi ph\u1EE5 tr\xE1ch tr\u01B0\u1EDBc khi n\u1ED9p.");
+    }
+    candidate = { ...finding, approvalRoute };
+  }
+  const updated = workflowService.executeSubmitBranch(candidate, dto, user, workflowType);
+  if (workflowType === "ONE_TIER") {
+    const headOfficeUserId = selections.INTERNAL_APPROVER ?? requireEligibleRecipient(
+      dto.nextApproverUserId,
+      eligibleRecipientsForStage(finding, "INTERNAL_APPROVER", user.id, void 0, appState.appUsers)
+    );
+    if (headOfficeUserId) {
+      updated.approvalRoute = {
+        ...pinStageApprover(finding.approvalRoute, "INTERNAL_APPROVER", headOfficeUserId, (/* @__PURE__ */ new Date()).toISOString()),
+        assignedByUserId: user.id
+      };
+    }
+  }
+  updated.routeWorkflowType = workflowType !== configuredType ? workflowType : void 0;
+  return updated;
+}
+function writtenFinding(finding, history = appState.workflowEvents.filter((event) => event.findingId === finding.id)) {
+  return {
+    ...finding,
+    evidenceCount: availableEvidencesForFinding(finding.id).length,
+    evidences: visibleEvidencesForFinding(finding.id),
+    history
+  };
+}
+async function optionalIdempotency(request, user, body) {
+  return request.headers["idempotency-key"] ? idempotencyContext(request, user, body) : void 0;
+}
 function registerFindingRoutes(app2) {
   app2.put("/api/v1/findings/:id/follow", async (req) => {
     const user = getCurrentUser(req);
@@ -12288,12 +12464,14 @@ function registerFindingRoutes(app2) {
   });
   app2.post("/api/v1/findings/:id/sub-items", async (req, reply) => {
     const user = getCurrentUser(req);
-    requireRoles(user, ["INTERNAL_OFFICER", "SUPERVISOR"]);
+    requireRoles(user, SUB_ITEM_AUTHORS);
     const finding = getScopedFindingOrThrow(req.params.id, user);
+    const dto = CreateFindingSubItemSchema.parse(req.body);
+    const idempotency = await optionalIdempotency(req, user, dto);
+    if (idempotency?.replay) return reply.code(201).send(idempotency.replay);
     if (finding.workflowStatus === "WAIVED_RESOLVED") {
       throw new HttpProblem(409, "FINDING_ALREADY_RESOLVED", "H\u1ED3 s\u01A1 \u0111\xE3 \u0111\xF3ng", "Kh\xF4ng th\u1EC3 b\u1ED5 sung \xFD sai s\xF3t v\xE0o h\u1ED3 s\u01A1 \u0111\xE3 \u0111\xF3ng.");
     }
-    const dto = CreateFindingSubItemSchema.parse(req.body);
     if (dto.expectedVersion !== finding.version) {
       throw new HttpProblem(409, "VERSION_CONFLICT", "Xung \u0111\u1ED9t phi\xEAn b\u1EA3n", `H\u1ED3 s\u01A1 \u0111\xE3 \u0111\u01B0\u1EE3c c\u1EADp nh\u1EADt (version hi\u1EC7n t\u1EA1i: ${finding.version}, expected: ${dto.expectedVersion}). H\xE3y t\u1EA3i l\u1EA1i r\u1ED3i th\xEAm \xFD sai s\xF3t.`);
     }
@@ -12312,29 +12490,18 @@ function registerFindingRoutes(app2) {
     finding.quantity = subItems.length;
     finding.version += 1;
     finding.updatedAt = now;
-    await commitFindings();
-    return reply.code(201).send({
-      ...finding,
-      evidenceCount: availableEvidencesForFinding(finding.id).length,
-      evidences: visibleEvidencesForFinding(finding.id),
-      history: appState.workflowEvents.filter((event) => event.findingId === finding.id)
-    });
+    const response = writtenFinding(finding);
+    await commitFindings(idempotency ? { completeIdempotency: { context: idempotency, response } } : {});
+    return reply.code(201).send(response);
   });
   app2.post("/api/v1/findings/:id/sub-items/review", async (req) => {
     const user = getCurrentUser(req);
     const finding = getScopedFindingOrThrow(req.params.id, user);
-    const branchReview = user.roles.includes("BRANCH_CONTROLLER") && finding.workflowStatus === "SUBMITTED_BRANCH";
-    const branchLeaderReview = user.roles.includes("BRANCH_LEADER") && finding.workflowStatus === "SUBMITTED_BRANCH_LEADER";
-    const internalReview = user.roles.some((role) => ["SUPERVISOR", "INTERNAL_APPROVER"].includes(role)) && finding.workflowStatus === "SUBMITTED_INTERNAL";
-    if (!branchReview && !branchLeaderReview && !internalReview) {
-      throw new HttpProblem(409, "SUB_ITEM_REVIEW_NOT_ALLOWED", "Ch\u01B0a \u0111\u1EBFn b\u01B0\u1EDBc \u0111\xE1nh gi\xE1 \xFD sai s\xF3t", "T\xE0i kho\u1EA3n ho\u1EB7c tr\u1EA1ng th\xE1i h\u1ED3 s\u01A1 kh\xF4ng ph\xF9 h\u1EE3p \u0111\u1EC3 \u0111\xE1nh gi\xE1 t\u1EEBng \xFD sai s\xF3t.");
-    }
-    const reviewStage = approvalStageForStatus(finding.workflowStatus);
-    const assignedReviewer = reviewStage ? pinnedApproverForStage(finding.approvalRoute, reviewStage) : void 0;
-    if (assignedReviewer && assignedReviewer !== user.id) {
-      throw new HttpProblem(403, "APPROVER_NOT_ASSIGNED", "H\u1ED3 s\u01A1 \u0111\xE3 giao cho ng\u01B0\u1EDDi kh\xE1c", "Ch\u1EC9 ng\u01B0\u1EDDi \u0111\u01B0\u1EE3c giao duy\u1EC7t b\u01B0\u1EDBc n\xE0y m\u1EDBi \u0111\xE1nh gi\xE1 \u0111\u01B0\u1EE3c c\xE1c \xFD sai s\xF3t.");
-    }
     const dto = ReviewFindingSubItemsSchema.parse(req.body);
+    const idempotency = await optionalIdempotency(req, user, dto);
+    if (idempotency?.replay) return idempotency.replay;
+    const denial = subItemReviewDenial(finding, user);
+    if (denial) throw denial;
     const subItems = finding.subItems ?? [];
     const decisionIds = new Set(dto.decisions.map((item) => item.subItemId));
     if (decisionIds.size !== subItems.length || subItems.some((item) => !decisionIds.has(item.id))) {
@@ -12366,13 +12533,9 @@ function registerFindingRoutes(app2) {
       notes: dto.reviewNote,
       createdAt: now
     };
-    await commitFindings({ events: [reviewEvent] });
-    return {
-      ...finding,
-      evidenceCount: availableEvidencesForFinding(finding.id).length,
-      evidences: visibleEvidencesForFinding(finding.id),
-      history: appState.workflowEvents.filter((event) => event.findingId === finding.id)
-    };
+    const response = writtenFinding(finding, [...appState.workflowEvents.filter((event) => event.findingId === finding.id), reviewEvent]);
+    await commitFindings({ events: [reviewEvent], ...idempotency ? { completeIdempotency: { context: idempotency, response } } : {} });
+    return response;
   });
   app2.post("/api/v1/findings", async (req) => {
     const user = getCurrentUser(req);
@@ -12386,73 +12549,19 @@ function registerFindingRoutes(app2) {
   });
   app2.get("/api/v1/findings/:id/submit-route-options", async (req) => {
     const user = getCurrentUser(req);
-    const finding = getScopedFindingOrThrow(req.params.id, user);
-    if (!user.roles.includes("BRANCH_INPUT") || finding.workflowStatus !== "PENDING" && finding.workflowStatus !== "REJECTED") {
-      return { steps: [], addableSteps: [], addedStages: [] };
-    }
-    const configuredType = configuredWorkflowTypeOf(finding);
-    const isSpecialCase = Boolean(finding.isSpecialCase);
-    const defaultNames = new Map(defaultWorkflowConfig(finding.channelId, "THREE_TIER").stages.flatMap((step) => {
-      const stage = approvalStageForStatus(step.statusCode);
-      return stage ? [[stage, step.stageName]] : [];
-    }));
-    const stageNames = new Map(buildFindingApprovalRoute(finding).steps.flatMap((step) => {
-      const stage = approvalStageForStatus(step.statusCode);
-      return stage ? [[stage, step.stageName]] : [];
-    }));
-    const previous = finding.approvalRoute;
-    const suggestedSoFar = /* @__PURE__ */ new Set();
-    const describeStage = (stage) => {
-      const eligible = eligibleRecipientsForStage(finding, stage, user.id, void 0, appState.appUsers);
-      const isHeadOffice = stage === "INTERNAL_APPROVER";
-      const pinned = pinnedApproverForStage(previous, stage);
-      const suggested = eligible.find((candidate) => candidate.id === pinned && !suggestedSoFar.has(candidate.id)) ?? (isHeadOffice ? void 0 : eligible.find((candidate) => !suggestedSoFar.has(candidate.id)));
-      if (suggested) suggestedSoFar.add(suggested.id);
-      return {
-        stage,
-        stageName: stageNames.get(stage) ?? defaultNames.get(stage) ?? handoverStageLabels[stage],
-        options: eligible.map((candidate) => ({ id: candidate.id, fullName: candidate.fullName, department: candidate.department })),
-        suggestedUserId: suggested?.id,
-        allowSharedQueue: isHeadOffice
-      };
-    };
-    const baseStages = routeStagesFor(configuredType, isSpecialCase);
-    const steps = baseStages.map(describeStage);
-    const addableSteps = addableStagesFor(configuredType, isSpecialCase).map(describeStage);
-    const addedStages = routeStagesFor(workflowTypeOf(finding), isSpecialCase).filter((stage) => !baseStages.includes(stage));
-    return { steps, addableSteps, addedStages };
+    return submitRouteOptionsFor(getScopedFindingOrThrow(req.params.id, user), user);
   });
   app2.get("/api/v1/findings/:id/next-approvers", async (req) => {
     const user = getCurrentUser(req);
-    const finding = getScopedFindingOrThrow(req.params.id, user);
-    const forwardingRoles = {
-      PENDING: "BRANCH_INPUT",
-      REJECTED: "BRANCH_INPUT",
-      SUBMITTED_BRANCH: "BRANCH_CONTROLLER",
-      SUBMITTED_BRANCH_LEADER: "BRANCH_LEADER"
-    };
-    const forwardingRole = forwardingRoles[finding.workflowStatus];
-    if (!forwardingRole || !user.roles.includes(forwardingRole)) return { options: [], allowSharedQueue: false };
-    const nextStatus = workflowService.nextStatusAfterForward(finding, workflowTypeOf(finding));
-    const stage = nextStatus && approvalStageForStatus(nextStatus);
-    if (!stage) return { options: [], allowSharedQueue: false };
-    const eligible = eligibleRecipientsForStage(finding, stage, user.id, finding.approvalRoute, appState.appUsers);
-    const route = finding.approvalRoute;
-    const pinnedUserId = stage === "BRANCH_CONTROLLER" ? route?.branchControllerUserId : stage === "BRANCH_LEADER" ? route?.branchLeaderUserId : route?.internalApproverUserId;
-    const isHeadOffice = stage === "INTERNAL_APPROVER";
-    const suggestedUserId = eligible.some((candidate) => candidate.id === pinnedUserId) ? pinnedUserId : isHeadOffice ? void 0 : eligible[0]?.id;
-    return {
-      stage,
-      options: eligible.map((candidate) => ({ id: candidate.id, fullName: candidate.fullName, department: candidate.department })),
-      suggestedUserId,
-      allowSharedQueue: isHeadOffice
-    };
+    return nextApproversFor(getScopedFindingOrThrow(req.params.id, user), user);
   });
   app2.put("/api/v1/findings/:id/special-case", async (req) => {
     const user = getCurrentUser(req);
     const finding = getScopedFindingOrThrow(req.params.id, user);
-    requireRoles(user, ["ADMIN", "SUPERVISOR", "INTERNAL_OFFICER", "INTERNAL_APPROVER", "BRANCH_INPUT"]);
+    requireRoles(user, SPECIAL_CASE_ROLES);
     const dto = SetFindingSpecialCaseSchema.parse(req.body);
+    const idempotency = await optionalIdempotency(req, user, dto);
+    if (idempotency?.replay) return idempotency.replay;
     if (dto.expectedVersion !== finding.version) {
       throw new HttpProblem(409, "VERSION_CONFLICT", "Xung \u0111\u1ED9t phi\xEAn b\u1EA3n", `H\u1ED3 s\u01A1 \u0111\xE3 \u0111\u01B0\u1EE3c c\u1EADp nh\u1EADt (version hi\u1EC7n t\u1EA1i: ${finding.version}, expected: ${dto.expectedVersion}). H\xE3y t\u1EA3i l\u1EA1i r\u1ED3i \u0111\xE1nh d\u1EA5u.`);
     }
@@ -12485,13 +12594,9 @@ function registerFindingRoutes(app2) {
         cif: finding.cif
       }, user);
     }
-    await commitFindings();
-    return {
-      ...finding,
-      evidenceCount: availableEvidencesForFinding(finding.id).length,
-      evidences: visibleEvidencesForFinding(finding.id),
-      history: appState.workflowEvents.filter((event) => event.findingId === finding.id)
-    };
+    const response = writtenFinding(finding);
+    await commitFindings(idempotency ? { completeIdempotency: { context: idempotency, response } } : {});
+    return response;
   });
   app2.get("/api/v1/findings/:id/approval-route", async (req) => {
     const user = getCurrentUser(req);
@@ -12581,37 +12686,7 @@ function registerFindingRoutes(app2) {
       const workflowType = submitWorkflowType(configuredType, selections);
       requireAvailableEvidence(finding);
       validateApproverSelections(finding, workflowType, user, selections);
-      let candidate = finding;
-      if (workflowType !== "ONE_TIER") {
-        const controllerUserId = selections.BRANCH_CONTROLLER ?? requireEligibleRecipient(
-          dto.nextApproverUserId,
-          eligibleRecipientsForStage(finding, "BRANCH_CONTROLLER", user.id, void 0, appState.appUsers)
-        );
-        const approvalRoute = resolveApprovalRoute(finding, workflowType, user, appState.appUsers, (/* @__PURE__ */ new Date()).toISOString(), {
-          controllerUserId,
-          leaderUserId: selections.BRANCH_LEADER,
-          internalApproverUserId: selections.INTERNAL_APPROVER,
-          previous: finding.approvalRoute
-        });
-        if (!approvalRoute) {
-          throw new HttpProblem(409, "APPROVAL_ROUTE_UNRESOLVED", "Ch\u01B0a x\xE1c \u0111\u1ECBnh \u0111\u01B0\u1EE3c tuy\u1EBFn duy\u1EC7t", "Chi nh\xE1nh ch\u01B0a c\xF3 ng\u01B0\u1EDDi ki\u1EC3m so\xE1t ho\u1EB7c l\xE3nh \u0111\u1EA1o ph\xF9 h\u1EE3p \u0111\u1EC3 nh\u1EADn h\u1ED3 s\u01A1. H\xE3y b\u1ED5 sung ng\u01B0\u1EDDi ph\u1EE5 tr\xE1ch tr\u01B0\u1EDBc khi n\u1ED9p.");
-        }
-        candidate = { ...finding, approvalRoute };
-      }
-      const updated = workflowService.executeSubmitBranch(candidate, dto, user, workflowType);
-      if (workflowType === "ONE_TIER") {
-        const headOfficeUserId = selections.INTERNAL_APPROVER ?? requireEligibleRecipient(
-          dto.nextApproverUserId,
-          eligibleRecipientsForStage(finding, "INTERNAL_APPROVER", user.id, void 0, appState.appUsers)
-        );
-        if (headOfficeUserId) {
-          updated.approvalRoute = {
-            ...pinStageApprover(finding.approvalRoute, "INTERNAL_APPROVER", headOfficeUserId, (/* @__PURE__ */ new Date()).toISOString()),
-            assignedByUserId: user.id
-          };
-        }
-      }
-      updated.routeWorkflowType = workflowType !== configuredType ? workflowType : void 0;
+      const updated = submittedFinding(finding, dto, user);
       Object.assign(finding, updated);
       const workflowEvent = {
         id: `evt-${crypto25.randomUUID()}`,
@@ -12919,6 +12994,7 @@ function registerFindingRoutes(app2) {
     return reply.code(204).send();
   });
 }
+var SUB_ITEM_AUTHORS, SPECIAL_CASE_ROLES;
 var init_findings2 = __esm({
   async "server/src/routes/findings.ts"() {
     "use strict";
@@ -12946,6 +13022,8 @@ var init_findings2 = __esm({
     await init_workspace_targets();
     await init_evidence_cleanup();
     init_finding_store();
+    SUB_ITEM_AUTHORS = ["INTERNAL_OFFICER", "SUPERVISOR"];
+    SPECIAL_CASE_ROLES = ["ADMIN", "SUPERVISOR", "INTERNAL_OFFICER", "INTERNAL_APPROVER", "BRANCH_INPUT"];
   }
 });
 
@@ -13573,6 +13651,147 @@ var init_auth2 = __esm({
   }
 });
 
+// server/src/routes/offline-preview.ts
+function flags(finding, user) {
+  return {
+    addSubItem: canAddSubItem(finding, user),
+    reviewSubItems: !subItemReviewDenial(finding, user),
+    addEvidence: canAddEvidence(finding, user),
+    setSpecialCase: canToggleSpecialCase(finding, user)
+  };
+}
+function applied(finding, command, user, selections) {
+  const base = { expectedVersion: finding.version };
+  try {
+    switch (command) {
+      case "SUBMIT_BRANCH":
+        return submittedFinding(finding, { ...base, resolutionNotes: "", approverSelections: selections }, user);
+      case "BRANCH_CONTROL_APPROVE":
+        return workflowService.executeBranchControlApprove(finding, base, user);
+      case "BRANCH_CONTROL_REJECT":
+        return workflowService.executeBranchControlReject(finding, { ...base, reason: "" }, user);
+      case "BRANCH_LEADER_APPROVE":
+        return workflowService.executeBranchLeaderApprove(finding, base, user);
+      case "BRANCH_LEADER_REJECT":
+        return workflowService.executeBranchLeaderReject(finding, { ...base, reason: "" }, user);
+      case "INTERNAL_WAIVE":
+        return workflowService.executeInternalWaive(finding, { ...base, decisionNumber: "" }, user);
+      case "INTERNAL_REJECT":
+        return workflowService.executeInternalReject(finding, { ...base, reason: "" }, user);
+      default:
+        return void 0;
+    }
+  } catch (error) {
+    if (error instanceof HttpProblem || error instanceof WorkflowError) return void 0;
+    throw error;
+  }
+}
+function outcome(before, after, command, user, history) {
+  const event = {
+    id: "evt-preview",
+    findingId: before.id,
+    command,
+    fromStatus: before.workflowStatus,
+    toStatus: after.workflowStatus,
+    actorUserId: user.id,
+    actorName: user.fullName,
+    actorRole: user.primaryRole,
+    createdAt: (/* @__PURE__ */ new Date()).toISOString()
+  };
+  const shown = withAllowedActions(after, user);
+  return {
+    finding: Object.fromEntries(OUTCOME_FIELDS.flatMap((field) => shown[field] === void 0 ? [] : [[field, shown[field]]])),
+    route: buildFindingApprovalRoute(after, [...history, event]),
+    can: flags(after, user)
+  };
+}
+function blockFor(finding, user, history) {
+  const submitOptions = submitRouteOptionsFor(finding, user);
+  const nextApprovers = nextApproversFor(finding, user);
+  const actions = {};
+  const add = (key, command, selections) => {
+    const after = applied(finding, command, user, selections);
+    if (after) actions[key] = outcome(finding, after, command, user, history);
+  };
+  for (const command of workflowService.allowedCommands(finding, user)) {
+    add(command, command);
+    if (command !== "SUBMIT_BRANCH") continue;
+    const configured = configuredWorkflowTypeOf(finding);
+    const steps = [...submitOptions.steps, ...submitOptions.addableSteps];
+    const pick = (stage, taken) => {
+      const step = steps.find((entry) => entry.stage === stage);
+      return step && [step.suggestedUserId, ...step.options.map((option) => option.id)].find((id) => id && id !== taken);
+    };
+    const controller = pick("BRANCH_CONTROLLER");
+    const leader = pick("BRANCH_LEADER", controller);
+    if (controller && configured === "ONE_TIER") add("SUBMIT_BRANCH+TWO_TIER", command, { BRANCH_CONTROLLER: controller });
+    if (leader && configured !== "THREE_TIER") add("SUBMIT_BRANCH+THREE_TIER", command, { BRANCH_CONTROLLER: controller, BRANCH_LEADER: leader });
+  }
+  return {
+    actions,
+    can: flags(finding, user),
+    ...submitOptions.steps.length || submitOptions.addableSteps.length ? { submitOptions } : {},
+    ...nextApprovers.stage ? { nextApprovers } : {}
+  };
+}
+function offlineBlockFor(finding, user) {
+  const history = appState.workflowEvents.filter((event) => event.findingId === finding.id);
+  const block = blockFor(finding, user, history);
+  if (block.can.setSpecialCase) {
+    const flipped = { ...finding, isSpecialCase: !finding.isSpecialCase };
+    block.toggled = { ...blockFor(flipped, user, history), route: buildFindingApprovalRoute(flipped, history) };
+  }
+  return block;
+}
+var OUTCOME_FIELDS;
+var init_offline_preview = __esm({
+  async "server/src/routes/offline-preview.ts"() {
+    "use strict";
+    init_state();
+    init_finding_support();
+    init_problem();
+    init_workflow_service();
+    await init_findings2();
+    OUTCOME_FIELDS = [
+      "workflowStatus",
+      "slaStatus",
+      "allowedActions",
+      "approvalRoute",
+      "routeWorkflowType",
+      "rejectedFromStage",
+      "rejectionReason",
+      "rejectedByUserName",
+      "rejectedAt"
+    ];
+  }
+});
+
+// server/src/routes/offline-reports.ts
+function offlineReportsBlock(user, scoped) {
+  const used = new Set(scoped.map((finding) => finding.campaignId));
+  return {
+    configuration: normalizedReportCatalogConfiguration(),
+    operators: REPORT_OPERATOR_CATALOG,
+    labels: { workflowStatus: workflowStatusLabels, slaStatus: slaStatusLabels, businessLine: businessLineLabels, riskLevel: riskLevelLabels },
+    // Chỉ chuyên đề có hồ sơ trong phạm vi: đủ để đặt nhãn, không lộ thêm chuyên đề khác.
+    campaigns: appState.auditCampaigns.filter((campaign) => used.has(campaign.id)).map(({ id, code, name, decisionNo }) => ({ id, code, name, decisionNo })),
+    definitions: appState.reportDefinitions.filter((definition) => canAccessReportDefinition(user, definition)),
+    dashboards: dashboardsFor(user),
+    maxExportRows: REPORT_EXPORT_MAX_ROWS,
+    generatedBy: user.fullName,
+    scope: describeUserScope(user)
+  };
+}
+var init_offline_reports = __esm({
+  "server/src/routes/offline-reports.ts"() {
+    "use strict";
+    init_contracts();
+    init_report_channels();
+    init_report_engine();
+    init_state();
+  }
+});
+
 // server/src/routes/sync.ts
 function registerSyncRoutes(app2) {
   app2.get("/api/v1/sync/snapshot", async (req) => {
@@ -13580,7 +13799,12 @@ function registerSyncRoutes(app2) {
     const { after, limit } = SyncSnapshotQuerySchema.parse(req.query);
     const scoped = await readScopedFindingsForAnalytics(user);
     const ranked = scoped.map((finding, rank) => ({ finding, rank })).sort((left, right) => left.finding.id < right.finding.id ? -1 : 1);
-    const head = after ? {} : { me: { user }, bootstrap: await bootstrapFor(user) };
+    const head = after ? {} : {
+      me: { user },
+      bootstrap: await bootstrapFor(user),
+      catalog: hasAppCapability(user.roles, "CONFIGURE_CATALOG") ? adminCatalog() : void 0,
+      reports: offlineReportsBlock(user, scoped)
+    };
     let bytes = Buffer.byteLength(JSON.stringify(head));
     const items = [];
     let last = "";
@@ -13588,7 +13812,7 @@ function registerSyncRoutes(app2) {
     for (const { finding, rank } of ranked) {
       if (after && finding.id <= after) continue;
       const current = findingStore.get(finding.id) ?? finding;
-      const item = { rank, detail: findingDetailFor(current, user), approvalRoute: buildFindingApprovalRoute(current) };
+      const item = { rank, detail: findingDetailFor(current, user), approvalRoute: buildFindingApprovalRoute(current), offline: offlineBlockFor(current, user) };
       const size = Buffer.byteLength(JSON.stringify(item));
       if (items.length && (items.length === limit || bytes + size > PAGE_BYTES)) {
         next = last;
@@ -13610,8 +13834,11 @@ var init_sync = __esm({
     await init_dashboard_summary();
     init_finding_store();
     init_finding_support();
+    init_admin_catalog();
     await init_dashboards2();
     await init_findings2();
+    await init_offline_preview();
+    init_offline_reports();
     PAGE_BYTES = 3e6;
   }
 });

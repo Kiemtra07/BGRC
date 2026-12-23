@@ -88,7 +88,11 @@ fn start(handle: &AppHandle) -> Result<Arc<App>, String> {
     let forwarder = Arc::new(Forwarder::new(config.remote, ORIGIN, store, Arc::new(winsys::Windows)));
     let names = handle.asset_resolver().iter().map(|(name, _)| format!("/{}", name.trim_start_matches('/'))).collect();
     let clock = Arc::new(|| SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_secs()));
-    let desktop = Desktop::new(forwarder.clone(), data_folder, Arc::new(Dpapi), clock);
+    let mut desktop = Desktop::new(forwarder.clone(), data_folder, Arc::new(Dpapi), clock);
+    // Không lấy được thứ tự chữ tiếng Việt thì báo cáo vẫn hỏi web như trước.
+    if let Some(collate) = winsys::vietnamese() {
+        desktop = desktop.with_collation(collate);
+    }
     tauri::async_runtime::spawn(desktop.clone().run_timer());
     Ok(Arc::new(App::new(forwarder, ORIGIN, Box::new(Bundled { handle: handle.clone(), names })).with_layer(Arc::new(desktop))))
 }

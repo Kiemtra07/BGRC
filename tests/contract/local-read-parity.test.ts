@@ -107,6 +107,8 @@ async function build() {
       await record(`/api/v1/customers/${cif}/case?branchCode=${base.branchCode}`);
     }
     for (const url of ['/api/v1/me', '/api/v1/bootstrap', '/api/v1/campaigns', '/api/v1/channels/active', '/api/v1/org-units/branches', '/api/v1/workspace/my-work']) await record(url);
+    // Trang cấu hình: máy trả từ phần `catalog` của bản chụp, chỉ người có quyền mới có.
+    if (user === 'user-admin') await record('/api/v1/admin/bootstrap');
     accounts.push({ user, pages, cases: cases.filter(entry => entry.status !== 404) });
   }
   return JSON.parse(JSON.stringify({ accounts }));

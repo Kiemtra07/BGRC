@@ -12,6 +12,12 @@ describe('campaign administration UI', () => {
     expect(source).toContain('Tạo kho dữ liệu');
   });
 
+  it('shows why the Drive folder could not be made instead of failing silently', () => {
+    const source = fs.readFileSync('src/components/admin/campaigns/CampaignManager.tsx', 'utf8');
+    expect(source).toContain('Không thể tạo kho Drive');
+    expect(source).not.toContain('onClick={() => onProvisionDrive(');
+  });
+
   it('offers campaign context as a reusable report-form block', () => {
     const source = fs.readFileSync('src/components/admin/report-types/FormSchemaEditor.tsx', 'utf8');
     expect(source).toContain('CAMPAIGN_CONTEXT');

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { GATEWAY_SETTINGS_PATH, behindGateway } from '../../src/services/gateway';
+import { GATEWAY_SETTINGS_PATH, behindGateway, keepsWorkOffline } from '../../src/services/gateway';
 
 /** Chỉ bản local chạy qua cổng nội bộ mới có trang cài đặt kết nối; bản web không được hiện liên kết. */
 const page = (tagged: boolean) => ({
@@ -11,6 +11,10 @@ describe('liên kết cài đặt kết nối của bản local', () => {
     expect(behindGateway(page(true))).toBe(true);
     expect(behindGateway(page(false))).toBe(false);
     expect(behindGateway(undefined)).toBe(false);
+  });
+
+  it('bản Portable chỉ có thẻ cổng nên không được coi là giữ thao tác khi mất mạng', () => {
+    expect(keepsWorkOffline(page(true))).toBe(false);
   });
 
   it('trỏ tới trang cài đặt do cổng phục vụ', () => {

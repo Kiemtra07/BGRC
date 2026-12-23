@@ -76,7 +76,10 @@ function validateCampaignInput(value: z.infer<typeof CampaignInputSchema>, conte
   if (value.members.some(member => member.assignedBranchCodes.some(code => !branches.has(code)))) context.addIssue({ code: z.ZodIssueCode.custom, path: ['members'], message: 'Chi nhánh phân công phải thuộc phạm vi chuyên đề.' });
 }
 
-export const CreateAuditCampaignSchema = CampaignInputSchema.superRefine(validateCampaignInput);
+export const CreateAuditCampaignSchema = CampaignInputSchema.extend({
+  /** Ứng dụng trên máy đặt mã trước để tạo được khi mất mạng và gửi lại không sinh bản thứ hai. */
+  id: z.string().regex(/^campaign-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/).optional(),
+}).superRefine(validateCampaignInput);
 export type CreateAuditCampaignDTO = z.infer<typeof CreateAuditCampaignSchema>;
 
 export const UpdateAuditCampaignSchema = CampaignInputSchema.partial().extend({

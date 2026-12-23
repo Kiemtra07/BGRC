@@ -120,6 +120,11 @@ export const CampaignManager: React.FC<Props> = ({ canProvisionDrive, campaigns,
     finally { setBusy(false); }
   };
 
+  const provision = async (id: string) => {
+    try { setError(null); await onProvisionDrive(id); }
+    catch (reason) { setError(reason instanceof Error ? reason.message : 'Không thể tạo kho Drive.'); }
+  };
+
   return <section className="space-y-4">
     {dialog}
     <div className="flex flex-wrap items-center justify-between gap-3">
@@ -195,7 +200,7 @@ export const CampaignManager: React.FC<Props> = ({ canProvisionDrive, campaigns,
               <td className="px-4 py-3">
                 <div className="flex justify-end gap-1.5">
                   <button type="button" onClick={() => beginEdit(campaign)} className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-rule px-2 text-xs font-bold text-slate-700 hover:border-brand-300 hover:text-brand-600"><Pencil className="h-3.5 w-3.5" />Sửa</button>
-                  {canProvisionDrive && <button type="button" onClick={() => onProvisionDrive(campaign.id)} disabled={campaign.driveProvisionStatus === 'PROVISIONING'} className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-brand-200 px-2 text-xs font-bold text-brand-600 hover:bg-brand-50 disabled:opacity-50"><FolderCog className="h-3.5 w-3.5" />Drive</button>}
+                  {canProvisionDrive && <button type="button" onClick={() => { void provision(campaign.id); }} disabled={campaign.driveProvisionStatus === 'PROVISIONING'} className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-brand-200 px-2 text-xs font-bold text-brand-600 hover:bg-brand-50 disabled:opacity-50"><FolderCog className="h-3.5 w-3.5" />Drive</button>}
                   <button type="button" onClick={() => remove(campaign)} disabled={busy || campaign.status !== 'DRAFT'} title={campaign.status !== 'DRAFT' ? 'Chỉ xóa được chuyên đề nháp.' : undefined} className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-red-200 px-2 text-xs font-bold text-red-700 disabled:cursor-not-allowed disabled:opacity-40"><Trash2 className="h-3.5 w-3.5" />Xóa</button>
                 </div>
               </td>
@@ -212,7 +217,7 @@ export const CampaignManager: React.FC<Props> = ({ canProvisionDrive, campaigns,
         {campaign.description && <p className="mt-3 text-xs text-slate-600">{campaign.description}</p>}
         {campaign.driveLastError && <p className="mt-3 rounded-lg bg-red-50 px-2.5 py-2 text-xs font-semibold text-red-700">{campaign.driveLastError}</p>}
         {campaign.driveRootUrl && <a href={campaign.driveRootUrl} target="_blank" rel="noreferrer" className="mt-3 block text-xs font-bold text-brand-600 underline">Mở thư mục chuyên đề</a>}
-        <div className={`mt-4 grid gap-2 ${canProvisionDrive ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}><button type="button" onClick={() => beginEdit(campaign)} className="inline-flex min-h-10 items-center justify-center gap-1 rounded-xl border border-rule px-3 text-xs font-bold text-slate-700"><Pencil className="h-3.5 w-3.5" />Sửa chuyên đề</button><button type="button" onClick={() => remove(campaign)} disabled={busy || campaign.status !== 'DRAFT'} title={campaign.status !== 'DRAFT' ? 'Chỉ xóa được chuyên đề nháp.' : undefined} className="inline-flex min-h-10 items-center justify-center gap-1 rounded-xl border border-red-200 px-3 text-xs font-bold text-red-700 disabled:cursor-not-allowed disabled:opacity-40"><Trash2 className="h-3.5 w-3.5" />Xóa chuyên đề</button>{canProvisionDrive && <button type="button" onClick={() => onProvisionDrive(campaign.id)} disabled={campaign.driveProvisionStatus === 'PROVISIONING'} className="inline-flex min-h-10 items-center justify-center gap-1 rounded-xl border border-brand-500 px-3 text-xs font-bold text-brand-600 disabled:opacity-50"><FolderCog className="h-3.5 w-3.5" />{campaign.driveProvisionStatus === 'PROVISIONING' ? 'Đang tạo...' : campaign.driveProvisionStatus === 'READY' ? <><Check className="h-3.5 w-3.5" />Đồng bộ Drive</> : 'Tạo kho dữ liệu Drive'}</button>}</div>
+        <div className={`mt-4 grid gap-2 ${canProvisionDrive ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}><button type="button" onClick={() => beginEdit(campaign)} className="inline-flex min-h-10 items-center justify-center gap-1 rounded-xl border border-rule px-3 text-xs font-bold text-slate-700"><Pencil className="h-3.5 w-3.5" />Sửa chuyên đề</button><button type="button" onClick={() => remove(campaign)} disabled={busy || campaign.status !== 'DRAFT'} title={campaign.status !== 'DRAFT' ? 'Chỉ xóa được chuyên đề nháp.' : undefined} className="inline-flex min-h-10 items-center justify-center gap-1 rounded-xl border border-red-200 px-3 text-xs font-bold text-red-700 disabled:cursor-not-allowed disabled:opacity-40"><Trash2 className="h-3.5 w-3.5" />Xóa chuyên đề</button>{canProvisionDrive && <button type="button" onClick={() => { void provision(campaign.id); }} disabled={campaign.driveProvisionStatus === 'PROVISIONING'} className="inline-flex min-h-10 items-center justify-center gap-1 rounded-xl border border-brand-500 px-3 text-xs font-bold text-brand-600 disabled:opacity-50"><FolderCog className="h-3.5 w-3.5" />{campaign.driveProvisionStatus === 'PROVISIONING' ? 'Đang tạo...' : campaign.driveProvisionStatus === 'READY' ? <><Check className="h-3.5 w-3.5" />Đồng bộ Drive</> : 'Tạo kho dữ liệu Drive'}</button>}</div>
       </article>)}
     </div>}
   </section>;

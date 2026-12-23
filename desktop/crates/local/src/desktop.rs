@@ -1,11 +1,12 @@
 //! Đồng bộ với bản web và chọn nơi trả lời mỗi lời gọi: dữ liệu trên máy hay bản web.
 //!
-//! Luật chọn cho lời đọc: dùng dữ liệu trên máy khi đang mất mạng, hoặc khi từ lần đồng bộ cuối
-//! chưa có lệnh ghi nào. Còn lại hỏi web. Lệnh ghi luôn gửi lên web.
+//! Luật chọn cho lời đọc: dùng dữ liệu trên máy khi đang mất mạng, khi còn thao tác chờ gửi, hoặc
+//! khi từ lần đồng bộ cuối chưa có lệnh ghi nào. Còn lại hỏi web. Lệnh ghi mà máy làm được thì vào
+//! hàng đợi (`outbox`), còn lại gửi thẳng lên web.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
 use remote::app::{Answer, Layer};
@@ -16,7 +17,11 @@ use serde_json::{json, Value};
 
 use crate::password;
 use crate::query::{reply, Snapshot};
+use crate::queue::Queue;
+use crate::report::{self, Collate};
 use crate::vault::{KeyGuard, Vault};
+
+mod outbox;
 
 /// Giờ hiện tại tính bằng giây, theo đồng hồ của máy.
 pub type Clock = Arc<dyn Fn() -> u64 + Send + Sync>;
@@ -49,7 +54,11 @@ struct Session {
     /// Phân biệt các phiên, để lượt đồng bộ cũ không ghi vào phiên mới.
     number: u64,
     vault: Arc<Vault>,
+    /// Bản chụp tải từ web.
+    base: Option<Arc<Snapshot>>,
+    /// Bản đang xem: `base` cộng các thao tác chưa có trong đó.
     data: Option<Arc<Snapshot>>,
+    queue: Queue,
     /// Số lệnh ghi đã gửi; `synced_writes` là số đã được lượt đồng bộ cuối bao gồm.
     writes: u64,
     synced_writes: Option<u64>,
@@ -65,10 +74,15 @@ impl Session {
         self.synced_writes != Some(self.writes)
     }
 
+    /// Bản đang xem là mới nhất có được, vì web không tới được hoặc chưa có gì mới hơn nó.
+    fn fresh(&self) -> bool {
+        self.offline || !self.stale() || self.queue.changes_waiting()
+    }
+
     /// Dữ liệu được phép dùng để trả lời lúc này.
     fn usable(&self) -> Option<(Arc<Snapshot>, bool)> {
         let data = self.data.clone()?;
-        (self.offline || !self.stale()).then_some((data, self.offline))
+        self.fresh().then_some((data, self.offline))
     }
 }
 
@@ -81,9 +95,14 @@ struct Inner {
     sessions: AtomicU64,
     /// Chỉ một lượt đồng bộ chạy tại một thời điểm.
     gate: tokio::sync::Mutex<()>,
+    /// Đăng nhập, đăng xuất và khóa giữ quyền ghi; mỗi lời gọi của lượt đồng bộ giữ quyền đọc. Nhờ vậy
+    /// cookie không đổi sang người khác giữa lúc đang tải hoặc gửi cho người này.
+    identity: tokio::sync::RwLock<()>,
     scheduled: AtomicBool,
     write_delay_ms: AtomicU64,
     background: tokio::sync::watch::Sender<usize>,
+    /// Thứ tự chữ tiếng Việt. Chưa có thì báo cáo hỏi web.
+    collate: OnceLock<Collate>,
 }
 
 #[derive(Clone)]
@@ -94,6 +113,8 @@ enum Stopped {
     Unreachable,
     NeedsLogin,
     Disabled,
+    /// Đã đổi người đăng nhập, bỏ lượt này.
+    Replaced,
     Other(String),
 }
 
@@ -107,15 +128,23 @@ impl Desktop {
             session: Mutex::default(),
             sessions: AtomicU64::new(0),
             gate: tokio::sync::Mutex::default(),
+            identity: tokio::sync::RwLock::default(),
             scheduled: AtomicBool::new(false),
             write_delay_ms: AtomicU64::new(3_000),
             background: tokio::sync::watch::Sender::new(0),
+            collate: OnceLock::new(),
         }))
     }
 
     /// Thời gian chờ sau một lệnh ghi trước khi đồng bộ, để nhiều lệnh liền nhau chỉ tải một lần.
     pub fn with_write_delay(self, delay: Duration) -> Self {
         self.0.write_delay_ms.store(u64::try_from(delay.as_millis()).unwrap_or(u64::MAX), Ordering::SeqCst);
+        self
+    }
+
+    /// Đưa vào thứ tự chữ tiếng Việt để tính báo cáo trên máy.
+    pub fn with_collation(self, collate: Collate) -> Self {
+        let _ = self.0.collate.set(collate);
         self
     }
 
@@ -129,7 +158,7 @@ impl Desktop {
     pub async fn tick(&self) {
         let now = self.now();
         let due = self.session().as_ref().is_some_and(|session| {
-            let wait = if session.offline || session.stale() { RETRY } else { REFRESH };
+            let wait = if session.offline || session.stale() || session.queue.pending() > 0 { RETRY } else { REFRESH };
             now.saturating_sub(session.tried_at) >= wait
         });
         if due {
@@ -147,6 +176,10 @@ impl Desktop {
 
     fn now(&self) -> u64 {
         (self.0.clock)()
+    }
+
+    fn write_delay(&self) -> Duration {
+        Duration::from_millis(self.0.write_delay_ms.load(Ordering::SeqCst))
     }
 
     fn session(&self) -> MutexGuard<'_, Option<Session>> {
@@ -194,33 +227,44 @@ impl Desktop {
         });
     }
 
-    /// Tải bản chụp mới. Có lệnh ghi chen giữa thì tải thêm một lượt.
+    /// Gửi thao tác đang chờ rồi tải bản chụp mới. Có lệnh ghi chen giữa thì làm thêm một lượt.
     async fn sync(&self) {
         let _turn = self.0.gate.lock().await;
         for _ in 0..3 {
             let now = self.now();
-            let Some((number, writes, vault)) = self.session().as_mut().map(|session| {
+            let Some(number) = self.session().as_mut().map(|session| {
                 session.syncing = true;
                 session.tried_at = now;
-                (session.number, session.writes, session.vault.clone())
+                session.number
             }) else {
                 return;
             };
-            let outcome = match self.download().await {
-                Ok(pages) => self.keep(vault, pages).await,
+            let flushed = self.flush(number).await;
+            // Số lệnh ghi lấy sau khi gửi, để bản tải về được coi là đã gồm những cái vừa gửi.
+            let Some((writes, vault)) = self.session().as_ref().filter(|session| session.number == number).map(|session| (session.writes, session.vault.clone())) else {
+                return;
+            };
+            let outcome = match flushed {
+                Ok(()) => match self.download(number).await {
+                    Ok(pages) => self.keep(vault, pages).await,
+                    Err(stopped) => Err(stopped),
+                },
                 Err(stopped) => Err(stopped),
             };
             let mut again = false;
             match outcome {
                 Ok(data) => self.update(number, |session| {
                     again = session.writes != writes;
-                    session.data = Some(data);
+                    session.base = Some(data);
+                    session.settle_queue();
+                    session.rebuild();
                     session.synced_writes = Some(writes);
                     (session.offline, session.needs_login, session.error) = (false, false, None);
                 }),
                 Err(Stopped::Unreachable) => self.update(number, |session| session.offline = true),
                 Err(Stopped::NeedsLogin) => self.update(number, |session| (session.offline, session.needs_login) = (false, true)),
                 Err(Stopped::Disabled) => self.forget(number),
+                Err(Stopped::Replaced) => return,
                 Err(Stopped::Other(message)) => self.update(number, |session| (session.offline, session.error) = (false, Some(message))),
             }
             self.update(number, |session| session.syncing = false);
@@ -230,7 +274,7 @@ impl Desktop {
         }
     }
 
-    async fn download(&self) -> Result<Vec<Vec<u8>>, Stopped> {
+    async fn download(&self, number: u64) -> Result<Vec<Vec<u8>>, Stopped> {
         #[derive(Deserialize)]
         struct Next {
             next: Option<String>,
@@ -244,7 +288,12 @@ impl Desktop {
                 path.push_str("&after=");
                 path.extend(url::form_urlencoded::byte_serialize(after.as_bytes()));
             }
+            let identity = self.0.identity.read().await;
+            if self.session().as_ref().map(|session| session.number) != Some(number) {
+                return Err(Stopped::Replaced);
+            }
             let response = self.ask("GET", &path).await?;
+            drop(identity);
             match response.status {
                 200 => {
                     let next = serde_json::from_slice::<Next>(&response.body).map_err(|_| Stopped::Other("Bản web trả dữ liệu không đọc được.".into()))?.next;
@@ -259,6 +308,7 @@ impl Desktop {
                 }
                 401 if !refreshed => {
                     refreshed = true;
+                    let _identity = self.0.identity.read().await;
                     if self.ask("POST", "/api/v1/auth/refresh").await?.status >= 300 {
                         return Err(Stopped::NeedsLogin);
                     }
@@ -320,12 +370,13 @@ impl Desktop {
         if let Some(refused) = self.0.forwarder.refuse_foreign(&request) {
             return refused;
         }
+        let request = self.with_real_ids(request);
         let path = request.path_and_query.split('?').next().unwrap_or_default().to_string();
         if path.starts_with("/_app/upload/") {
             return self.0.forwarder.forward(request).await;
         }
         if path.starts_with("/_app/") {
-            return self.own_api(&path, &request.method).await;
+            return self.own_api(&path, &request).await;
         }
         match request.method.as_str() {
             "POST" if path == "/api/v1/auth/login" => self.sign_in(request).await,
@@ -333,24 +384,31 @@ impl Desktop {
             "GET" if path.starts_with("/api/v1/evidence/") && path.ends_with("/content") => self.evidence(&path, request).await,
             "GET" if path.starts_with("/api/v1/me/drafts/") => self.drafts(&path, request).await,
             "GET" => self.read(&path, request).await,
+            // Chạy, xem chi tiết và xuất báo cáo chỉ đọc dữ liệu, nên chọn nơi trả lời như một lời đọc.
+            "POST" if ["/api/v1/reports/runs", "/api/v1/reports/drill", "/api/v1/reports/exports"].contains(&path.as_str()) => self.read(&path, request).await,
             "HEAD" | "OPTIONS" => self.0.forwarder.forward(request).await,
-            _ => self.write(&path, request).await,
+            _ => match self.enqueue(&path, &request) {
+                Some(answer) => answer,
+                None => self.write(&path, request).await,
+            },
         }
     }
 
     /// `/_app/sync`: xem trạng thái hoặc đồng bộ ngay. `/_app/lock`: khóa dữ liệu để đăng nhập lại.
-    async fn own_api(&self, path: &str, method: &str) -> AppResponse {
-        if !["/_app/sync", "/_app/lock"].contains(&path) {
+    async fn own_api(&self, path: &str, request: &AppRequest) -> AppResponse {
+        if !["/_app/sync", "/_app/lock", "/_app/queue/discard"].contains(&path) {
             return problem(404, "GATEWAY_NOT_FOUND", "Không tìm thấy", "Ứng dụng không có địa chỉ này.");
         }
-        match method {
+        match request.method.as_str() {
             "GET" if path == "/_app/sync" => reply(&self.status()),
             // Khác đăng xuất: dữ liệu vẫn ở trên máy, chỉ cần đăng nhập lại để mở.
             "POST" if path == "/_app/lock" => {
+                let _identity = self.0.identity.write().await;
                 *self.session() = None;
                 self.0.forwarder.forget_session();
                 reply(&self.status())
             }
+            "POST" if path == "/_app/queue/discard" => self.discard(&request.body),
             "POST" => {
                 if self.session().is_none() {
                     return problem(401, "AUTH_REQUIRED", "Chưa đăng nhập", "Đăng nhập rồi mới đồng bộ được.");
@@ -362,14 +420,31 @@ impl Desktop {
         }
     }
 
-    async fn read(&self, path: &str, request: AppRequest) -> AppResponse {
-        let usable = self.session().as_ref().and_then(Session::usable);
-        if let Some((data, offline)) = &usable {
+    /// Câu trả lời tính từ dữ liệu trên máy của phiên mang số này. `None` để hỏi web.
+    fn local_answer(&self, number: u64, data: &Snapshot, path: &str, request: &AppRequest) -> Option<AppResponse> {
+        if request.method == "GET" {
             if let Some(answer) = data.answer(&request.path_and_query) {
+                return Some(answer);
+            }
+        }
+        let collate = self.0.collate.get()?;
+        let note = format!("dữ liệu trên máy tính đến {}", report::moment(data.taken_at())?);
+        let answer = report::answer(data, collate, &request.method, path, &request.body, self.now(), Some(&note))?;
+        match answer.exported {
+            // Tệp chỉ được đưa ra khi dòng nhật ký của nó đã nằm chắc trên máy.
+            Some(done) if !self.record_export(number, &done, data.taken_at()) => Some(problem(500, "QUEUE_NOT_SAVED", "Chưa lưu được trên máy", "Không ghi được nhật ký xuất xuống máy nên chưa tạo tệp. Kiểm tra dung lượng đĩa rồi thử lại.")),
+            _ => Some(answer.response),
+        }
+    }
+
+    async fn read(&self, path: &str, request: AppRequest) -> AppResponse {
+        let usable = self.session().as_ref().and_then(|session| session.usable().map(|(data, offline)| (session.number, data, offline)));
+        if let Some((number, data, offline)) = &usable {
+            if let Some(answer) = self.local_answer(*number, data, path, &request) {
                 return if *offline { marked(answer, data.taken_at()) } else { answer };
             }
         }
-        let wanted = request.path_and_query.clone();
+        let wanted = request.clone();
         match self.send(request).await {
             Ok(response) => {
                 self.reached();
@@ -377,9 +452,9 @@ impl Desktop {
             }
             Err(failure) => {
                 self.unreached();
-                let saved = self.session().as_ref().and_then(|session| session.data.clone());
-                if let Some(data) = saved {
-                    if let Some(answer) = data.answer(&wanted) {
+                let saved = self.session().as_ref().and_then(|session| session.data.clone().map(|data| (session.number, data)));
+                if let Some((number, data)) = saved {
+                    if let Some(answer) = self.local_answer(number, &data, path, &wanted) {
                         return marked(answer, data.taken_at());
                     }
                 } else if self.session().is_none() && path == "/api/v1/me" && Vault::any(&self.0.root) {
@@ -391,10 +466,24 @@ impl Desktop {
     }
 
     async fn write(&self, path: &str, request: AppRequest) -> AppResponse {
-        // Nháp, báo cáo chạy thử và việc của phiên đăng nhập không đổi dữ liệu hồ sơ.
+        // Việc máy không làm được mà hồ sơ hay chuyên đề còn thao tác chờ gửi thì chưa cho làm, để giữ đúng thứ tự.
+        let waiting = |prefix: &str| {
+            let id = path.strip_prefix(prefix).and_then(|rest| rest.split('/').next());
+            id.is_some_and(|id| self.session().as_ref().is_some_and(|session| session.queue.holds(id)))
+        };
+        if waiting("/api/v1/findings/") {
+            return problem(409, "QUEUE_PENDING_FOR_FINDING", "Còn thao tác chờ gửi", "Hồ sơ này còn thao tác chưa gửi lên web. Đợi gửi xong hoặc bỏ thao tác đó rồi làm việc này.");
+        }
+        if waiting("/api/v1/admin/campaigns/") {
+            return problem(409, "QUEUE_PENDING_FOR_CAMPAIGN", "Chuyên đề chưa lên web", "Chuyên đề này còn thao tác chưa gửi lên web. Đợi gửi xong rồi làm việc này.");
+        }
+        if waiting("/api/v1/reports/definitions/") {
+            return problem(409, "QUEUE_PENDING_FOR_REPORT", "Mẫu chưa lên web", "Mẫu báo cáo này còn chờ gửi lên web. Đợi gửi xong rồi làm việc này.");
+        }
+        // Nháp, đọc tệp chuyên đề và việc của phiên đăng nhập không đổi dữ liệu.
         let changes = !(path.starts_with("/api/v1/me/drafts/")
             || path.starts_with("/api/v1/auth/")
-            || ["/api/v1/reports/run", "/api/v1/reports/drill", "/api/v1/reports/export"].contains(&path));
+            || path == "/api/v1/admin/campaigns/import-draft");
         // Đếm trước khi gửi để lời đọc chen ngang không lấy số cũ, và đếm lại khi có kết quả để lượt
         // đồng bộ chạy trong lúc đang gửi không được coi là đã gồm lệnh này.
         let count = || {
@@ -414,7 +503,7 @@ impl Desktop {
                     self.drop_offline_password();
                 }
                 if changes && self.session().is_some() {
-                    self.sync_later(Duration::from_millis(self.0.write_delay_ms.load(Ordering::SeqCst)));
+                    self.sync_later(self.write_delay());
                 }
                 response
             }
@@ -436,6 +525,8 @@ impl Desktop {
         let form: Value = serde_json::from_slice(&request.body).unwrap_or_default();
         let account = form["username"].as_str().unwrap_or_default().trim().to_string();
         let typed = form["password"].as_str().unwrap_or_default().to_string();
+        // Chờ lời gọi đồng bộ đang dở xong rồi mới đổi cookie.
+        let _identity = self.0.identity.write().await;
         // Đang ở màn đăng nhập thì dữ liệu của phiên trước khóa lại, kể cả khi lần này không thành công.
         *self.session() = None;
         match self.send(request).await {
@@ -465,15 +556,20 @@ impl Desktop {
             })?;
             let previous = read_sign_in(&vault).filter(|record| record.response["user"]["id"] == answer["user"]["id"]);
             let data = previous.as_ref().and_then(|_| read_snapshot(&vault));
+            // Thao tác chờ gửi chỉ của đúng người này. Tên đăng nhập đã chuyển cho người khác thì bỏ.
+            let queue = match &previous {
+                Some(_) => Queue::load(&vault),
+                None => vault.delete(crate::queue::NAME).map(|()| Queue::default()),
+            };
             // Tài khoản còn phải đổi mật khẩu thì chưa cho mở khi mất mạng.
             let password = (answer["user"]["mustChangePassword"] != true).then(|| password::hash(&typed));
             let record = SignIn { password, response: answer, synced_at: previous.map_or(0, |record| record.synced_at) };
             vault.write(SIGN_IN, &serde_json::to_vec(&record)?)?;
-            std::io::Result::Ok((Arc::new(vault), data))
+            std::io::Result::Ok((Arc::new(vault), data, queue))
         })
         .await;
-        if let Ok(Ok((vault, data))) = opened {
-            *self.session() = Some(self.begin(vault, data, false));
+        if let Ok(Ok((vault, data, queue))) = opened {
+            *self.session() = Some(self.begin(vault, data, queue, false));
         }
     }
 
@@ -496,25 +592,32 @@ impl Desktop {
                 return Some(Err(problem(401, "OFFLINE_LOGIN_EXPIRED", "Cần đăng nhập có mạng", "Đã quá 7 ngày chưa đồng bộ nên không đăng nhập được khi mất mạng. Nối lại mạng rồi đăng nhập.")));
             }
             let data = read_snapshot(&vault)?;
-            Some(Ok((Arc::new(vault), data, record.response)))
+            let queue = Queue::load(&vault);
+            Some(Ok((Arc::new(vault), data, queue, record.response)))
         })
         .await
         .ok()??;
         Some(match checked {
-            Ok((vault, data, answer)) => {
+            Ok((vault, data, queue, answer)) => {
                 let response = marked(reply(&answer), data.taken_at());
-                *self.session() = Some(self.begin(vault, Some(data), true));
+                *self.session() = Some(self.begin(vault, Some(data), queue, true));
                 response
             }
             Err(refused) => refused,
         })
     }
 
-    fn begin(&self, vault: Arc<Vault>, data: Option<Arc<Snapshot>>, offline: bool) -> Session {
-        Session {
+    fn begin(&self, vault: Arc<Vault>, base: Option<Arc<Snapshot>>, queue: std::io::Result<Queue>, offline: bool) -> Session {
+        let (queue, error) = match queue {
+            Ok(queue) => (queue, None),
+            Err(error) => (Queue::default(), Some(format!("Không đọc được thao tác chờ gửi trên máy: {error}"))),
+        };
+        let mut session = Session {
             number: self.0.sessions.fetch_add(1, Ordering::SeqCst) + 1,
             vault,
-            data,
+            base,
+            data: None,
+            queue,
             writes: 0,
             // Mở khi mất mạng thì bản trên máy là mới nhất có được; mở có mạng thì chờ lượt đồng bộ đầu.
             synced_writes: offline.then_some(0),
@@ -522,17 +625,23 @@ impl Desktop {
             offline,
             needs_login: false,
             syncing: false,
-            error: None,
-        }
+            error,
+        };
+        session.rebuild();
+        session
     }
 
+    /// Đăng xuất xóa dữ liệu trên máy. Còn thao tác chưa gửi thì giữ kho lại, đăng nhập lại là gửi tiếp.
     async fn sign_out(&self, request: AppRequest) -> AppResponse {
+        let _identity = self.0.identity.write().await;
         let leaving = self.session().take();
         let sent = self.send(request).await;
         self.0.forwarder.forget_session();
+        let done = AppResponse { status: 204, headers: vec![("cache-control".into(), "no-store".into())], body: Vec::new() };
         match leaving {
+            Some(session) if !session.queue.unsent().is_empty() => done,
             Some(session) => match session.vault.destroy() {
-                Ok(()) => AppResponse { status: 204, headers: vec![("cache-control".into(), "no-store".into())], body: Vec::new() },
+                Ok(()) => done,
                 Err(error) => problem(500, "LOCAL_DATA_NOT_REMOVED", "Chưa xóa được dữ liệu trên máy", &format!("Đã đăng xuất nhưng không xóa được dữ liệu trên máy: {error}")),
             },
             None => sent.unwrap_or_else(|failure| failure),
@@ -542,6 +651,9 @@ impl Desktop {
     /// Tệp minh chứng không đổi theo mã của nó, nên đã mở một lần thì lấy lại từ máy.
     async fn evidence(&self, path: &str, request: AppRequest) -> AppResponse {
         let id = path.trim_start_matches("/api/v1/evidence/").trim_end_matches("/content");
+        if let Some(waiting) = id.strip_prefix("cho-").and_then(|op| self.pending_file(op)) {
+            return waiting;
+        }
         let held = self.session().as_ref().and_then(|session| {
             let data = session.data.as_ref()?;
             // Chỉ tệp còn nằm trong phạm vi của bản chụp.
@@ -599,6 +711,7 @@ impl Layer for Desktop {
     fn status(&self) -> Value {
         let session = self.session();
         let Some(session) = session.as_ref() else { return json!({ "sync": { "open": false } }) };
+        let (pending, unsent) = outbox::listing(&session.queue);
         json!({ "sync": {
             "open": true,
             "total": session.data.as_ref().map(|data| data.total()),
@@ -608,6 +721,8 @@ impl Layer for Desktop {
             "needsLogin": session.needs_login,
             "stale": session.stale(),
             "error": session.error,
+            "pending": pending,
+            "unsent": unsent,
         }})
     }
 }

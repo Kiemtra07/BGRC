@@ -4,6 +4,8 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+crc32fast = "1"
+flate2 = "1"
 percent-encoding = "2"
 remote = { path = "../remote" }
 ring = "0.17"
@@ -16,3 +18,7 @@ url = "2"
 axum = "0.7"
 tempfile = "3"
 tokio = { version = "1", features = ["io-util", "net"] }
+
+# Bộ so sánh báo cáo cần thứ tự chữ của Windows. CI chạy crate này trên Linux nên chỉ kéo về ở Windows.
+[target.'cfg(windows)'.dev-dependencies]
+winsys = { path = "../winsys" }

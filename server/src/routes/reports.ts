@@ -10,6 +10,7 @@ import {
   ReportRunRequestSchema,
   ReportDrillRequestSchema,
   ReportExportRequestSchema,
+  ReportExportLogSchema,
   ReportFieldKey,
   Finding,
   ReportMetricKey,
@@ -23,7 +24,7 @@ import {
 import crypto from 'node:crypto';
 import { HttpProblem } from '../http/problem';
 import { normalizedReportCatalogConfiguration } from '../runtime/report-channels';
-import { fileNameDate, formatFilterBound, formatDate } from '../../../shared/date-format';
+import { fileNameDate, formatFilterBound, formatDate, formatDateTime } from '../../../shared/date-format';
 import { metricNumberFormat } from '../report-xlsx';
 import {
   FullReportExport,
@@ -32,11 +33,12 @@ import {
   renderReportXlsx,
 } from '../report-export';
 import { buildAttachmentContentDisposition } from '../http/content-disposition';
-import { REPORT_EXPORT_MAX_ROWS, applyCanonicalReportRules, applyReportFilters, assertReportConfigurationAvailable, assertSharedRolesCanRun, buildReportCatalog, calculateReportMetric, canAccessDashboardDefinition, canAccessReportDefinition, csvCell, describeUserScope, executeReportDrill, executeReportRun, reportFieldAccessors, reportFieldKeysOfferedTo, reportFileName, reportValueLabel, requireManagedReportDefinition, workflowStatusLabels } from '../runtime/report-engine';
+import { REPORT_EXPORT_MAX_ROWS, applyCanonicalReportRules, applyReportFilters, assertReportConfigurationAvailable, assertSharedRolesCanRun, buildReportCatalog, calculateReportMetric, canAccessReportDefinition, csvCell, dashboardsFor, describeUserScope, executeReportDrill, executeReportRun, reportFieldAccessors, reportFieldKeysOfferedTo, reportFileName, reportValueLabel, requireManagedReportDefinition, workflowStatusLabels } from '../runtime/report-engine';
 import { uniqueCustomerCount } from '../runtime/finding-support';
 import type { ReportFieldValue } from '../runtime/report-engine';
 import { flushSecurityEvents, persistLocalState, recordUserSecurityEvent } from '../runtime/persistence';
 import { readScopedFindingsForAnalytics } from '../runtime/dashboard-summary';
+import { idempotencyContext, rememberIdempotentResponse } from '../runtime/idempotency';
 
 export function registerReportRoutes(app: FastifyInstance): void {
 
@@ -48,11 +50,17 @@ export function registerReportRoutes(app: FastifyInstance): void {
   app.post('/api/v1/reports/definitions', async (req: FastifyRequest<{ Body: any }>, reply) => {
     const user = getCurrentUser(req);
     const body = CreateReportDefinitionSchema.parse(req.body);
+    // Gửi lại sau khi mất câu trả lời thì trả mẫu đã tạo, không sinh bản thứ hai.
+    const made = body.id ? appState.reportDefinitions.find(item => item.id === body.id) : undefined;
+    if (made) {
+      if (made.createdByUserId !== user.id) throw new HttpProblem(409, 'REPORT_DEFINITION_ID_EXISTS', 'Mẫu báo cáo này đã có', 'Lưu lại mẫu để lấy mã mới.');
+      return reply.code(200).send(made);
+    }
     if (body.query) assertReportConfigurationAvailable(body.query, body.exportColumns);
     assertSharedRolesCanRun(body.query, body.exportColumns, body.visibility === 'ROLE_SHARED' ? body.sharedWithRoles : []);
     const now = new Date().toISOString();
     const definition: ReportDefinition = {
-      id: `report-${crypto.randomUUID()}`,
+      id: body.id ?? `report-${crypto.randomUUID()}`,
       name: body.name,
       description: body.description,
       filters: body.filters,
@@ -117,17 +125,7 @@ export function registerReportRoutes(app: FastifyInstance): void {
   });
 
   app.get('/api/v1/reports/dashboards', async (req) => {
-    const user = getCurrentUser(req);
-    return appState.dashboardDefinitions
-      .filter(definition => canAccessDashboardDefinition(user, definition))
-      .map(definition => ({
-        ...definition,
-        reportDefinitionIds: definition.reportDefinitionIds.filter(id => {
-          const report = appState.reportDefinitions.find(item => item.id === id);
-          return report ? canAccessReportDefinition(user, report) : false;
-        }),
-      }))
-      .filter(definition => definition.reportDefinitionIds.length > 0);
+    return dashboardsFor(getCurrentUser(req));
   });
 
   app.post('/api/v1/reports/dashboards', async (req: FastifyRequest<{ Body: any }>, reply) => {
@@ -354,6 +352,23 @@ export function registerReportRoutes(app: FastifyInstance): void {
     }
 
     return sendFile('xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').send(await renderReportXlsx(report));
+  });
+
+  /** Ứng dụng trên máy đã xuất tệp từ dữ liệu trên máy; web chỉ ghi nhật ký, nhận sau khi có mạng. */
+  app.post('/api/v1/reports/exports/log', async (req: FastifyRequest<{ Body: unknown }>, reply) => {
+    const user = getCurrentUser(req);
+    const body = ReportExportLogSchema.parse(req.body);
+    const idempotency = req.headers['idempotency-key'] ? await idempotencyContext<{ logged: true }>(req, user, body) : undefined;
+    if (idempotency?.replay) return reply.code(204).send();
+    recordUserSecurityEvent(req, user, {
+      type: 'DATA_REPORT_EXPORTED',
+      outcome: 'SUCCESS',
+      detail: `Xuất báo cáo ${body.format.toUpperCase()} trên máy gồm ${body.rowCount} dòng (dữ liệu tính đến ${formatDateTime(body.takenAt)}, xuất lúc ${formatDateTime(body.exportedAt)}).`,
+    });
+    await flushSecurityEvents();
+    // Ghi nhật ký trước rồi mới nhớ khóa: hỏng giữa chừng thì thừa một dòng, không mất dòng nào.
+    if (idempotency) await rememberIdempotentResponse(idempotency, { logged: true }, 204);
+    return reply.code(204).send();
   });
 
   app.get('/api/v1/reports/summary', async (req: FastifyRequest<{ Querystring: any }>) => {

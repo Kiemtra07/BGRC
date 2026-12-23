@@ -310,6 +310,16 @@
           }
         },
         "responses": {
+          "200": {
+            "description": "Thành công.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditCampaign"
+                }
+              }
+            }
+          },
           "201": {
             "description": "Thành công.",
             "content": {
@@ -7459,65 +7469,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "type": "object",
-                      "properties": {
-                        "options": {
-                          "type": "array",
-                          "items": {}
-                        },
-                        "allowSharedQueue": {
-                          "type": "boolean",
-                          "const": false
-                        }
-                      },
-                      "required": [
-                        "options",
-                        "allowSharedQueue"
-                      ]
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "stage": {
-                          "$ref": "#/components/schemas/ApprovalAssignmentStage"
-                        },
-                        "options": {
-                          "type": "array",
-                          "items": {
-                            "type": "object",
-                            "properties": {
-                              "id": {
-                                "type": "string"
-                              },
-                              "fullName": {
-                                "type": "string"
-                              },
-                              "department": {
-                                "type": "string"
-                              }
-                            },
-                            "required": [
-                              "id",
-                              "fullName"
-                            ]
-                          }
-                        },
-                        "suggestedUserId": {
-                          "type": "string"
-                        },
-                        "allowSharedQueue": {
-                          "type": "boolean"
-                        }
-                      },
-                      "required": [
-                        "stage",
-                        "options",
-                        "allowSharedQueue"
-                      ]
-                    }
-                  ]
+                  "$ref": "#/components/schemas/NextApprovalRecipients"
                 }
               }
             }
@@ -8550,58 +8502,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "type": "object",
-                      "properties": {
-                        "steps": {
-                          "type": "array",
-                          "items": {}
-                        },
-                        "addableSteps": {
-                          "type": "array",
-                          "items": {}
-                        },
-                        "addedStages": {
-                          "type": "array",
-                          "items": {}
-                        }
-                      },
-                      "required": [
-                        "steps",
-                        "addableSteps",
-                        "addedStages"
-                      ]
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "steps": {
-                          "type": "array",
-                          "items": {
-                            "$ref": "#/components/schemas/SubmitRouteStep"
-                          }
-                        },
-                        "addableSteps": {
-                          "type": "array",
-                          "items": {
-                            "$ref": "#/components/schemas/SubmitRouteStep"
-                          }
-                        },
-                        "addedStages": {
-                          "type": "array",
-                          "items": {
-                            "$ref": "#/components/schemas/ApprovalAssignmentStage"
-                          }
-                        }
-                      },
-                      "required": [
-                        "steps",
-                        "addableSteps",
-                        "addedStages"
-                      ]
-                    }
-                  ]
+                  "$ref": "#/components/schemas/SubmitRouteOptions"
                 }
               }
             }
@@ -10220,57 +10121,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "type": "object",
-                    "properties": {
-                      "reportDefinitionIds": {
-                        "type": "array",
-                        "items": {
-                          "type": "string"
-                        }
-                      },
-                      "id": {
-                        "type": "string"
-                      },
-                      "name": {
-                        "type": "string"
-                      },
-                      "visibility": {
-                        "type": "string",
-                        "enum": [
-                          "PRIVATE",
-                          "ROLE_SHARED"
-                        ]
-                      },
-                      "sharedWithRoles": {
-                        "type": "array",
-                        "items": {
-                          "$ref": "#/components/schemas/UserRole"
-                        }
-                      },
-                      "createdByUserId": {
-                        "type": "string"
-                      },
-                      "createdByName": {
-                        "type": "string"
-                      },
-                      "createdAt": {
-                        "type": "string"
-                      },
-                      "updatedAt": {
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "reportDefinitionIds",
-                      "id",
-                      "name",
-                      "visibility",
-                      "sharedWithRoles",
-                      "createdByUserId",
-                      "createdByName",
-                      "createdAt",
-                      "updatedAt"
-                    ]
+                    "$ref": "#/components/schemas/DashboardDefinition"
                   }
                 }
               }
@@ -10388,6 +10239,16 @@
           }
         },
         "responses": {
+          "200": {
+            "description": "Thành công.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportDefinition"
+                }
+              }
+            }
+          },
           "201": {
             "description": "Thành công.",
             "content": {
@@ -10594,6 +10455,47 @@
                 }
               }
             }
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/api/v1/reports/exports/log": {
+      "post": {
+        "operationId": "postReportsExportsLog",
+        "tags": [
+          "reports"
+        ],
+        "summary": "POST /api/v1/reports/exports/log",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CsrfToken"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportExportLogSchema"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Thành công, không có nội dung."
           },
           "401": {
             "$ref": "#/components/responses/Problem"
@@ -11565,6 +11467,205 @@
                             "work"
                           ]
                         },
+                        "catalog": {
+                          "type": "object",
+                          "properties": {
+                            "users": {
+                              "type": "array",
+                              "items": {
+                                "$ref": "#/components/schemas/UserProfile"
+                              }
+                            },
+                            "orgUnits": {
+                              "type": "array",
+                              "items": {
+                                "$ref": "#/components/schemas/OrgUnit"
+                              }
+                            },
+                            "channels": {
+                              "type": "array",
+                              "items": {
+                                "$ref": "#/components/schemas/ReportChannel"
+                              }
+                            }
+                          },
+                          "required": [
+                            "users",
+                            "orgUnits",
+                            "channels"
+                          ]
+                        },
+                        "reports": {
+                          "type": "object",
+                          "properties": {
+                            "configuration": {
+                              "$ref": "#/components/schemas/ReportCatalogConfiguration"
+                            },
+                            "operators": {
+                              "type": "array",
+                              "items": {
+                                "$ref": "#/components/schemas/ReportOperatorDefinition"
+                              }
+                            },
+                            "labels": {
+                              "type": "object",
+                              "properties": {
+                                "workflowStatus": {
+                                  "type": "object",
+                                  "properties": {
+                                    "PENDING": {
+                                      "type": "string"
+                                    },
+                                    "SUBMITTED_BRANCH": {
+                                      "type": "string"
+                                    },
+                                    "SUBMITTED_BRANCH_LEADER": {
+                                      "type": "string"
+                                    },
+                                    "SUBMITTED_INTERNAL": {
+                                      "type": "string"
+                                    },
+                                    "REJECTED": {
+                                      "type": "string"
+                                    },
+                                    "WAIVED_RESOLVED": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "PENDING",
+                                    "SUBMITTED_BRANCH",
+                                    "SUBMITTED_BRANCH_LEADER",
+                                    "SUBMITTED_INTERNAL",
+                                    "REJECTED",
+                                    "WAIVED_RESOLVED"
+                                  ]
+                                },
+                                "slaStatus": {
+                                  "type": "object",
+                                  "properties": {
+                                    "CLOSED": {
+                                      "type": "string"
+                                    },
+                                    "ON_TRACK": {
+                                      "type": "string"
+                                    },
+                                    "DUE_SOON": {
+                                      "type": "string"
+                                    },
+                                    "OVERDUE": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "CLOSED",
+                                    "ON_TRACK",
+                                    "DUE_SOON",
+                                    "OVERDUE"
+                                  ]
+                                },
+                                "businessLine": {
+                                  "type": "object",
+                                  "properties": {
+                                    "TIN_DUNG": {
+                                      "type": "string"
+                                    },
+                                    "PHI_TIN_DUNG": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "TIN_DUNG",
+                                    "PHI_TIN_DUNG"
+                                  ]
+                                },
+                                "riskLevel": {
+                                  "type": "object",
+                                  "properties": {
+                                    "CAO": {
+                                      "type": "string"
+                                    },
+                                    "TRUNG_BINH": {
+                                      "type": "string"
+                                    },
+                                    "THAP": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "CAO",
+                                    "TRUNG_BINH",
+                                    "THAP"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "workflowStatus",
+                                "slaStatus",
+                                "businessLine",
+                                "riskLevel"
+                              ]
+                            },
+                            "campaigns": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "code": {
+                                    "type": "string"
+                                  },
+                                  "name": {
+                                    "type": "string"
+                                  },
+                                  "decisionNo": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "code",
+                                  "name",
+                                  "decisionNo"
+                                ]
+                              }
+                            },
+                            "definitions": {
+                              "type": "array",
+                              "items": {
+                                "$ref": "#/components/schemas/ReportDefinition"
+                              }
+                            },
+                            "dashboards": {
+                              "type": "array",
+                              "items": {
+                                "$ref": "#/components/schemas/DashboardDefinition"
+                              }
+                            },
+                            "maxExportRows": {
+                              "type": "number"
+                            },
+                            "generatedBy": {
+                              "type": "string"
+                            },
+                            "scope": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "configuration",
+                            "operators",
+                            "labels",
+                            "campaigns",
+                            "definitions",
+                            "dashboards",
+                            "maxExportRows",
+                            "generatedBy",
+                            "scope"
+                          ]
+                        },
                         "schema": {
                           "type": "number"
                         },
@@ -11592,6 +11693,7 @@
                       "required": [
                         "me",
                         "bootstrap",
+                        "reports",
                         "schema",
                         "takenAt",
                         "total",
@@ -13761,6 +13863,10 @@
               "type": "string",
               "minLength": 1
             }
+          },
+          "id": {
+            "type": "string",
+            "pattern": "^campaign-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
           }
         },
         "required": [
@@ -14583,6 +14689,10 @@
       "CreateReportDefinitionSchema": {
         "type": "object",
         "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^report-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
           "name": {
             "type": "string",
             "minLength": 3,
@@ -16700,6 +16810,35 @@
           "covered"
         ]
       },
+      "NextApprovalRecipients": {
+        "type": "object",
+        "properties": {
+          "stage": {
+            "type": "string",
+            "enum": [
+              "INTERNAL_APPROVER",
+              "BRANCH_CONTROLLER",
+              "BRANCH_LEADER"
+            ]
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ApprovalRecipientOption"
+            }
+          },
+          "suggestedUserId": {
+            "type": "string"
+          },
+          "allowSharedQueue": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "options",
+          "allowSharedQueue"
+        ]
+      },
       "OpenApprovalItem": {
         "type": "object",
         "properties": {
@@ -18445,6 +18584,48 @@
           "workflowStatusLabel",
           "slaStatusLabel",
           "deadlineDate"
+        ]
+      },
+      "ReportExportLogSchema": {
+        "type": "object",
+        "properties": {
+          "format": {
+            "type": "string",
+            "enum": [
+              "csv",
+              "html",
+              "xlsx"
+            ]
+          },
+          "section": {
+            "type": "string",
+            "enum": [
+              "design",
+              "detail"
+            ]
+          },
+          "rowCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000
+          },
+          "takenAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "exportedAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          }
+        },
+        "required": [
+          "format",
+          "section",
+          "rowCount",
+          "takenAt",
+          "exportedAt"
         ]
       },
       "ReportExportRequestSchema": {
@@ -20461,6 +20642,34 @@
         "required": [
           "expectedVersion",
           "resolutionNotes"
+        ]
+      },
+      "SubmitRouteOptions": {
+        "type": "object",
+        "properties": {
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SubmitRouteStep"
+            }
+          },
+          "addableSteps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SubmitRouteStep"
+            }
+          },
+          "addedStages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ApprovalAssignmentStage"
+            }
+          }
+        },
+        "required": [
+          "steps",
+          "addableSteps",
+          "addedStages"
         ]
       },
       "SubmitRouteStep": {

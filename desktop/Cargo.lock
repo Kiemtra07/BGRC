@@ -1937,6 +1937,8 @@ name = "local"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "crc32fast",
+ "flate2",
  "percent-encoding",
  "remote",
  "ring",
@@ -1945,6 +1947,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "url",
+ "winsys",
 ]
 
 [[package]]

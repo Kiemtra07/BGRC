@@ -41,6 +41,20 @@ export function canAccessDashboardDefinition(user: UserProfile, definition: Dash
     || (definition.visibility === 'ROLE_SHARED' && definition.sharedWithRoles.some(role => user.roles.includes(role)));
 }
 
+/** Bảng điều khiển người này được mở, chỉ giữ những báo cáo họ xem được. */
+export function dashboardsFor(user: UserProfile): DashboardDefinition[] {
+  return appState.dashboardDefinitions
+    .filter(definition => canAccessDashboardDefinition(user, definition))
+    .map(definition => ({
+      ...definition,
+      reportDefinitionIds: definition.reportDefinitionIds.filter(id => {
+        const report = appState.reportDefinitions.find(item => item.id === id);
+        return report ? canAccessReportDefinition(user, report) : false;
+      }),
+    }))
+    .filter(definition => definition.reportDefinitionIds.length > 0);
+}
+
 export function csvCell(value: unknown): string {
   const raw = String(value ?? '').replace(/\r?\n/g, ' ');
   const normalized = typeof value === 'string' && /^[=+\-@]/.test(raw.trimStart()) ? `'${raw}` : raw;

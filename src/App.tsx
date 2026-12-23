@@ -13,6 +13,9 @@ import { OfflineBanner } from './components/common/OfflineBanner';
 import { Toaster } from './components/common/Toaster';
 import { UserProfile as LegacyUserProfile } from './types';
 import { AppHeader } from './components/common/AppHeader';
+import { useConfirm } from './components/common/ConfirmDialog';
+import { behindGateway } from './services/gateway';
+import { logoutWarning, readSyncStatus } from './services/sync-status';
 import { ChangePasswordDialog } from './components/auth/ChangePasswordDialog';
 import { CasesWorkspace } from './components/portal/CasesWorkspace';
 import { LoginPage } from './components/auth/LoginPage';
@@ -45,6 +48,7 @@ export const App: React.FC = () => {
   const [createOpen, setCreateOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [passwordModalOpen, setPasswordModalOpen] = useState(false);
+  const { confirm, dialog: confirmDialog } = useConfirm();
 
   const { currentUser, authChecked, bootstrapping, loadError, setLoadError, login, logout } = useSession({
     onBootstrapped: bootstrap => {
@@ -167,10 +171,22 @@ export const App: React.FC = () => {
   /** Ứng dụng trên máy vừa tải dữ liệu mới về: chuyên đề, thẻ số, việc và danh sách đều có thể đã đổi. */
   const reloadAfterSync = async () => {
     const bootstrap = await api.getBootstrap();
-    catalog.applyBootstrap(bootstrap);
+    await catalog.refreshAfterSync(bootstrap);
     setDashboard(bootstrap.summary);
     setWorkQueue(bootstrap.work);
     if (hasSearched) await runSearch(criteria);
+    // Hồ sơ đang mở cũng có thể vừa đổi, ví dụ người dùng bỏ một việc chưa gửi.
+    const open = selectedCase?.[0];
+    if (!open) return;
+    const { findings } = await api.getCustomerCase(open.cif, open.branchCode);
+    if (findings.length) setSelectedCase(previous => previous?.[0]?.cif === open.cif && previous[0].branchCode === open.branchCode ? findings : previous);
+  };
+
+  /** Ứng dụng trên máy còn việc chưa gửi thì hỏi lại trước khi đăng xuất. */
+  const requestLogout = async () => {
+    const warning = behindGateway() ? logoutWarning(await readSyncStatus()) : null;
+    if (warning && !(await confirm({ title: 'Còn việc chưa gửi lên web', message: warning, confirmLabel: 'Đăng xuất' }))) return;
+    await logout();
   };
 
   const navigateTo = (nextSurface: Surface) => {
@@ -226,13 +242,14 @@ export const App: React.FC = () => {
         canConfigureCatalog={canConfigureCatalog}
         onNavigate={navigateTo}
         onChangePassword={() => setPasswordModalOpen(true)}
-        onLogout={logout}
+        onLogout={requestLogout}
         onSynced={() => reloadAfterSync().catch(reason => setLoadError(reason instanceof Error ? reason.message : 'Không thể tải lại dữ liệu.'))}
       />
 
       <OfflineBanner />
 
       {passwordModalOpen && <ChangePasswordDialog onClose={() => setPasswordModalOpen(false)} onChanged={logout} />}
+      {confirmDialog}
 
       <main className={surface === 'CASES' ? 'w-full' : 'mx-auto max-w-[1480px] space-y-5 px-3 py-4 sm:px-6 sm:py-6'}>
         {/* The case surface renders edge-to-edge, so these two banners carry their own gutter

@@ -14,6 +14,7 @@ import { extractCampaignImportDraft, CampaignDocumentImportError } from '../modu
 import { requireAdmin } from '../security/access-control';
 import { appsScriptDriveGateway } from '../adapters/apps-script-drive';
 import { persistLocalState } from '../runtime/persistence';
+import { idempotencyContext } from '../runtime/idempotency';
 import { findingStore } from '../runtime/finding-store';
 
 export function registerAdminCampaignRoutes(app: FastifyInstance): void {
@@ -22,6 +23,12 @@ export function registerAdminCampaignRoutes(app: FastifyInstance): void {
     const user = getCurrentUser(req);
     requireCatalogManager(user);
     const body = CreateAuditCampaignSchema.parse(req.body);
+    // Gửi lại sau khi mất câu trả lời thì trả chuyên đề đã tạo, không báo trùng mã.
+    const made = body.id ? appState.auditCampaigns.find(item => item.id === body.id) : undefined;
+    if (made) {
+      if (made.createdByUserId !== user.id) throw new HttpProblem(409, 'CAMPAIGN_ID_EXISTS', 'Chuyên đề này đã có', 'Tạo lại chuyên đề để lấy mã mới.');
+      return reply.code(200).send(made);
+    }
     if (appState.auditCampaigns.some(item => item.code.toLocaleLowerCase('vi-VN') === body.code.toLocaleLowerCase('vi-VN'))) {
       throw new HttpProblem(409, 'CAMPAIGN_CODE_EXISTS', 'Mã chuyên đề đã tồn tại', 'Hãy sử dụng mã chuyên đề khác.');
     }
@@ -30,7 +37,7 @@ export function registerAdminCampaignRoutes(app: FastifyInstance): void {
     if (body.reportChannelIds.some(id => !appState.reportChannels.some(channel => channel.id === id && channel.isActive))) throw new HttpProblem(422, 'CAMPAIGN_CHANNEL_INVALID', 'Loại báo cáo không hợp lệ', 'Danh sách có loại báo cáo không hoạt động.');
     const now = new Date().toISOString();
     const campaign: AuditCampaign = {
-      ...body, id: `campaign-${crypto.randomUUID()}`, status: 'DRAFT', driveProvisionStatus: 'NOT_CONFIGURED',
+      ...body, id: body.id ?? `campaign-${crypto.randomUUID()}`, status: 'DRAFT', driveProvisionStatus: 'NOT_CONFIGURED',
       version: 1, createdByUserId: user.id, createdAt: now, updatedAt: now,
     };
     appState.auditCampaigns.push(campaign);
@@ -42,6 +49,8 @@ export function registerAdminCampaignRoutes(app: FastifyInstance): void {
     const user = getCurrentUser(req);
     requireCatalogManager(user);
     const body = UpdateAuditCampaignSchema.parse(req.body);
+    const idempotency = req.headers['idempotency-key'] ? await idempotencyContext<AuditCampaign>(req, user, body) : undefined;
+    if (idempotency?.replay) return idempotency.replay;
     const index = appState.auditCampaigns.findIndex(item => item.id === req.params.id);
     if (index < 0) throw new HttpProblem(404, 'CAMPAIGN_NOT_FOUND', 'Không tìm thấy chuyên đề', 'Chuyên đề không tồn tại.');
     const current = appState.auditCampaigns[index];
@@ -51,9 +60,10 @@ export function registerAdminCampaignRoutes(app: FastifyInstance): void {
       catch { throw new HttpProblem(409, 'CAMPAIGN_TRANSITION_INVALID', 'Không thể đổi trạng thái', 'Chuyên đề phải đóng trước khi lưu trữ.'); }
     }
     const { expectedVersion: _expectedVersion, ...changes } = body;
-    appState.auditCampaigns[index] = { ...current, ...changes, version: current.version + 1, updatedAt: new Date().toISOString() };
-    await persistLocalState();
-    return appState.auditCampaigns[index];
+    const next: AuditCampaign = { ...current, ...changes, version: current.version + 1, updatedAt: new Date().toISOString() };
+    appState.auditCampaigns[index] = next;
+    await persistLocalState(idempotency ? { completeIdempotency: { context: idempotency, response: next } } : {});
+    return next;
   });
 
   app.delete('/api/v1/admin/campaigns/:id', async (req: FastifyRequest<{ Params: { id: string } }>, reply) => {

@@ -1,4 +1,4 @@
-import { formatDate } from '../../shared/date-format';
+import { formatDate, formatDateTime } from '../../shared/date-format';
 
 export type ReportExportValue = string | number | boolean | null | undefined;
 
@@ -104,7 +104,7 @@ export function renderReportHtml(report: FullReportExport): string {
   </style>
 </head>
 <body><main>
-  <header><h1>${xmlEscape(report.title || 'Báo cáo Audit BGS')}</h1><p>${report.section === 'detail' ? 'Dòng chi tiết từng hồ sơ' : 'Bảng đang xem'} theo phạm vi dữ liệu được cấp${report.scope ? `: ${xmlEscape(report.scope)}` : ''}.</p><div class="meta"><span class="tag">Thời điểm xuất: ${xmlEscape(new Date(report.generatedAt).toLocaleString('vi-VN'))}</span><span class="tag">${report.matchedCount} hồ sơ phù hợp</span>${report.generatedBy ? `<span class="tag">Người xuất: ${xmlEscape(report.generatedBy)}</span>` : ''}</div></header>
+  <header><h1>${xmlEscape(report.title || 'Báo cáo Audit BGS')}</h1><p>${report.section === 'detail' ? 'Dòng chi tiết từng hồ sơ' : 'Bảng đang xem'} theo phạm vi dữ liệu được cấp${report.scope ? `: ${xmlEscape(report.scope)}` : ''}.</p><div class="meta"><span class="tag">Thời điểm xuất: ${xmlEscape(formatDateTime(report.generatedAt, { seconds: true }))}</span><span class="tag">${report.matchedCount} hồ sơ phù hợp</span>${report.generatedBy ? `<span class="tag">Người xuất: ${xmlEscape(report.generatedBy)}</span>` : ''}</div></header>
   <section><h2>Tổng quan</h2><div class="metrics">${report.summary.map(item => `<div class="metric"><span>${xmlEscape(item.label)}</span><strong>${xmlEscape(htmlValue(item.value))}</strong></div>`).join('')}</div>
     <h3>Điều kiện áp dụng</h3><ul class="filters">${(report.filters.length ? report.filters : ['Không có điều kiện lọc']).map(item => `<li>${xmlEscape(item)}</li>`).join('')}</ul></section>
   ${report.section === 'detail' ? '' : `<section><h2>Phân tích theo ${xmlEscape(report.groupLabel)}</h2>${renderTable(report.groupColumns, report.groupRows)}</section>`}

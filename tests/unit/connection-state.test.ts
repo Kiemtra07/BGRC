@@ -31,6 +31,14 @@ describe('trạng thái kết nối', () => {
     expect(offlineNotice('không phải giờ')).toBeNull();
   });
 
+  it('trong ứng dụng trên máy thì nói thao tác hồ sơ và chuyên đề được giữ lại để gửi sau', () => {
+    const notice = offlineNotice('2026-12-19T07:30:00.000Z', true);
+    expect(notice).toContain('hồ sơ và chuyên đề');
+    expect(notice).toContain('được giữ trên máy và tự gửi khi có mạng');
+    expect(notice).not.toContain('Thao tác ghi cần có mạng');
+    expect(notice).toContain('Báo cáo vẫn chạy và xuất được.');
+  });
+
   it('API đọc dấu của cổng: phản hồi đã lưu bật băng báo, phản hồi trực tiếp tắt nó', async () => {
     const stale = new Response('{"user":{}}', { status: 200, headers: { 'content-type': 'application/json', 'x-gateway-cached-at': '2026-12-19T07:30:00.000Z' } });
     const live = new Response('{"user":{}}', { status: 200, headers: { 'content-type': 'application/json' } });

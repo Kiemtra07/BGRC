@@ -2,6 +2,7 @@
 //! Quyền và phạm vi đã được web áp khi tạo bản chụp, nên ở đây chỉ còn lọc, phân trang và cộng số.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use percent_encoding::percent_decode_str;
 use remote::forward::{problem, AppResponse};
@@ -20,6 +21,10 @@ struct Page {
     items: Vec<Item>,
     me: Option<Box<RawValue>>,
     bootstrap: Option<Value>,
+    /// Người dùng, đơn vị, loại báo cáo cho trang cấu hình. Chỉ người được cấu hình mới có.
+    catalog: Option<Value>,
+    /// Cấu hình trường, nhãn và mẫu đã lưu để chạy báo cáo trên máy.
+    reports: Option<Value>,
 }
 
 #[derive(Deserialize)]
@@ -28,22 +33,24 @@ struct Item {
     rank: u64,
     detail: Box<RawValue>,
     approval_route: Box<RawValue>,
+    /// Kết quả tính sẵn cho thao tác làm trên máy. Bản web cũ không gửi phần này.
+    offline: Option<Box<RawValue>>,
 }
 
 /// Các trường của hồ sơ mà bộ lọc và thẻ số cần tới. Phần còn lại giữ nguyên chữ như web đã gửi.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Facts {
-    id: String,
-    cif: Option<String>,
+pub(crate) struct Facts {
+    pub(crate) id: String,
+    pub(crate) cif: Option<String>,
     customer_name: Option<String>,
-    cluster_name: Option<String>,
-    branch_code: Option<String>,
+    pub(crate) cluster_name: Option<String>,
+    pub(crate) branch_code: Option<String>,
     branch_name: Option<String>,
     department: Option<String>,
     channel_id: Option<String>,
     channel_code: Option<String>,
-    campaign_id: Option<String>,
+    pub(crate) campaign_id: Option<String>,
     workflow_status: Option<String>,
     sla_status: Option<String>,
     is_overdue: Option<bool>,
@@ -68,10 +75,11 @@ struct EvidenceFacts {
     status: Option<String>,
 }
 
-struct Entry {
-    facts: Facts,
-    detail: Box<RawValue>,
-    approval_route: Box<RawValue>,
+pub(crate) struct Entry {
+    pub(crate) facts: Facts,
+    pub(crate) detail: Box<RawValue>,
+    pub(crate) approval_route: Box<RawValue>,
+    pub(crate) offline: Option<Box<RawValue>>,
 }
 
 impl Facts {
@@ -168,12 +176,16 @@ impl Params {
     }
 }
 
+/// Thao tác trên máy tạo bản mới của bản chụp; hồ sơ không đổi thì dùng chung.
+#[derive(Clone)]
 pub struct Snapshot {
     taken_at: String,
-    me: Box<RawValue>,
-    bootstrap: Value,
-    entries: Vec<Entry>,
-    by_id: HashMap<String, usize>,
+    pub(crate) me: Box<RawValue>,
+    pub(crate) bootstrap: Value,
+    pub(crate) catalog: Option<Arc<Value>>,
+    pub(crate) reports: Option<Arc<Value>>,
+    pub(crate) entries: Vec<Arc<Entry>>,
+    by_id: Arc<HashMap<String, usize>>,
 }
 
 impl Snapshot {
@@ -181,6 +193,8 @@ impl Snapshot {
     pub fn from_pages(pages: &[Vec<u8>]) -> Result<Self, String> {
         let damaged = |_| "Bản chụp dữ liệu không đọc được.".to_string();
         let mut head = None;
+        let mut catalog = None;
+        let mut reports = None;
         let mut taken_at = String::new();
         let mut items = Vec::new();
         for (index, bytes) in pages.iter().enumerate() {
@@ -191,6 +205,8 @@ impl Snapshot {
             if index == 0 {
                 taken_at = page.taken_at;
                 head = page.me.zip(page.bootstrap);
+                catalog = page.catalog.map(Arc::new);
+                reports = page.reports.map(Arc::new);
             }
             items.extend(page.items);
         }
@@ -198,11 +214,11 @@ impl Snapshot {
         items.sort_by_key(|item| item.rank);
         let entries = items
             .into_iter()
-            .map(|item| Ok(Entry { facts: serde_json::from_str(item.detail.get())?, detail: item.detail, approval_route: item.approval_route }))
+            .map(|item| Ok(Arc::new(Entry { facts: serde_json::from_str(item.detail.get())?, detail: item.detail, approval_route: item.approval_route, offline: item.offline })))
             .collect::<Result<Vec<_>, serde_json::Error>>()
             .map_err(damaged)?;
-        let by_id = entries.iter().enumerate().map(|(at, entry)| (entry.facts.id.clone(), at)).collect();
-        Ok(Self { taken_at, me, bootstrap, entries, by_id })
+        let by_id = Arc::new(entries.iter().enumerate().map(|(at, entry)| (entry.facts.id.clone(), at)).collect());
+        Ok(Self { taken_at, me, bootstrap, catalog, reports, entries, by_id })
     }
 
     /// Giờ web lập bản chụp.
@@ -232,6 +248,7 @@ impl Snapshot {
             ["me"] => Some(raw_reply(&self.me)),
             ["bootstrap"] => Some(reply(&self.bootstrap)),
             ["campaigns"] => from_bootstrap("campaigns"),
+            ["admin", "bootstrap"] => self.catalog.as_deref().map(reply),
             ["channels", "active"] => from_bootstrap("channels"),
             ["org-units", "branches"] => from_bootstrap("branches"),
             ["workspace", "my-work"] => from_bootstrap("work"),
@@ -239,17 +256,34 @@ impl Snapshot {
             ["findings"] => self.list(&params),
             ["findings", id] => Some(raw_reply(&self.entry(id)?.detail)),
             ["findings", id, "approval-route"] => Some(raw_reply(&self.entry(id)?.approval_route)),
+            ["findings", id, "next-approvers"] => self.preview(id, "nextApprovers", json!({ "options": [], "allowSharedQueue": false })),
+            ["findings", id, "submit-route-options"] => self.preview(id, "submitOptions", json!({ "steps": [], "addableSteps": [], "addedStages": [] })),
             ["customers", cif, "case"] => self.customer_case(cif, &params),
             _ => None,
         }
     }
 
-    fn entry(&self, id: &str) -> Option<&Entry> {
-        self.by_id.get(id).map(|at| &self.entries[*at])
+    pub(crate) fn position(&self, id: &str) -> Option<usize> {
+        self.by_id.get(id).copied()
+    }
+
+    pub(crate) fn entry(&self, id: &str) -> Option<&Entry> {
+        self.position(id).map(|at| &*self.entries[at])
+    }
+
+    /// Một mục của phần tính sẵn. `None` khi bản web không gửi phần đó, để hỏi web.
+    fn preview(&self, id: &str, name: &str, empty: Value) -> Option<AppResponse> {
+        let offline: Value = serde_json::from_str(self.entry(id)?.offline.as_ref()?.get()).ok()?;
+        Some(reply(offline.get(name).unwrap_or(&empty)))
+    }
+
+    /// Thẻ số khi không lọc gì, để phần khởi động khớp với dữ liệu đã đổi.
+    pub(crate) fn totals(&self) -> Value {
+        self.summary(&Params::parse(""))
     }
 
     fn filtered<'a>(&'a self, params: &'a Params) -> impl Iterator<Item = &'a Entry> {
-        self.entries.iter().filter(move |entry| entry.facts.matches(params))
+        self.entries.iter().map(|entry| &**entry).filter(move |entry| entry.facts.matches(params))
     }
 
     fn list(&self, params: &Params) -> Option<AppResponse> {
@@ -303,7 +337,7 @@ impl Snapshot {
     }
 
     fn customer_case(&self, cif: &str, params: &Params) -> Option<AppResponse> {
-        let accessible: Vec<&Entry> = self.entries.iter().filter(|entry| is(&entry.facts.cif, cif)).collect();
+        let accessible: Vec<&Entry> = self.entries.iter().map(|entry| &**entry).filter(|entry| is(&entry.facts.cif, cif)).collect();
         let branch = params.get("branchCode");
         if branch.is_none() && accessible.iter().map(|entry| text(&entry.facts.branch_code)).collect::<HashSet<_>>().len() > 1 {
             return Some(problem(409, "CUSTOMER_CASE_AMBIGUOUS", "CIF tồn tại tại nhiều chi nhánh", "Hãy truyền branchCode để xác định đúng hồ sơ khách hàng, tránh gộp sai dữ liệu giữa các chi nhánh."));
@@ -328,7 +362,7 @@ impl Snapshot {
 }
 
 /// Số viết như JavaScript: không có phần lẻ thì là số nguyên.
-fn number(value: f64) -> Value {
+pub(crate) fn number(value: f64) -> Value {
     if value.fract() == 0.0 && value.abs() < 9e15 {
         json!(value as i64)
     } else {

@@ -577,6 +577,8 @@ export const ReportShareRoleSchema = z.enum([
 ]);
 
 export const CreateReportDefinitionSchema = z.object({
+  /** Ứng dụng trên máy đặt mã trước để lưu được khi mất mạng và gửi lại không sinh bản thứ hai. */
+  id: z.string().regex(/^report-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/).optional(),
   name: z.string().trim().min(3).max(150),
   description: z.string().trim().max(500).optional(),
   filters: ReportFilterSchema.default({}),
@@ -638,6 +640,16 @@ export const CreateDashboardDefinitionSchema = z.object({
   }
 });
 export type CreateDashboardDefinitionDTO = z.input<typeof CreateDashboardDefinitionSchema>;
+
+/** Một lần xuất báo cáo làm trên máy, gửi lên để web ghi nhật ký. */
+export const ReportExportLogSchema = z.object({
+  format: z.enum(['csv', 'html', 'xlsx']),
+  section: ReportExportSectionSchema,
+  rowCount: z.number().int().min(0).max(1_000_000),
+  takenAt: z.string().datetime(),
+  exportedAt: z.string().datetime(),
+});
+export type ReportExportLogDTO = z.infer<typeof ReportExportLogSchema>;
 
 /**
  * Drill-through: the detail rows behind one aggregated number. The caller sends the same query the

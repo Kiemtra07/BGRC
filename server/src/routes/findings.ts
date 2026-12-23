@@ -36,6 +36,7 @@ import {
   Finding,
   UserProfile,
   ApproverSelectionsDTO,
+  SubmitBranchCommandDTO,
   FindingApprovalRoute,
   FindingApprovalRouteView,
   FindingApprovalStep,
@@ -107,7 +108,7 @@ function requireAvailableEvidence(finding: Finding): void {
 // ----------------------------------------------------
 
 /** Loại luồng theo phiên bản loại báo cáo đã ghim, chưa tính bước người nộp thêm. */
-function configuredWorkflowTypeOf(finding: Finding): 'ONE_TIER' | 'TWO_TIER' | 'THREE_TIER' {
+export function configuredWorkflowTypeOf(finding: Finding): 'ONE_TIER' | 'TWO_TIER' | 'THREE_TIER' {
   const pinnedVersion = appState.reportChannelVersions.find(version => version.id === finding.channelVersionId);
   return pinnedVersion?.snapshot.workflowConfig?.workflowType
     ?? appState.reportChannels.find(channel => channel.id === finding.channelId)?.workflowConfig?.workflowType
@@ -179,7 +180,10 @@ function validateApproverSelections(
  * bước đúng với cấu hình ở "Luồng phê duyệt". Bước Lãnh đạo chi nhánh luôn có ở luồng ba cấp và chỉ
  * có ở luồng hai cấp khi hồ sơ có dấu sao; quy tắc này nằm ở `nextStatusAfterForward`, hàm này phải khớp.
  */
-export function buildFindingApprovalRoute(finding: Finding): FindingApprovalRouteView {
+export function buildFindingApprovalRoute(
+  finding: Finding,
+  history: WorkflowEvent[] = appState.workflowEvents.filter(event => event.findingId === finding.id),
+): FindingApprovalRouteView {
   const pinnedVersion = appState.reportChannelVersions.find(version => version.id === finding.channelVersionId);
   const configuredType = configuredWorkflowTypeOf(finding);
   const workflowType = workflowTypeOf(finding);
@@ -214,7 +218,6 @@ export function buildFindingApprovalRoute(finding: Finding): FindingApprovalRout
     return undefined;
   };
 
-  const history = appState.workflowEvents.filter(event => event.findingId === finding.id);
   const isClosed = finding.workflowStatus === 'WAIVED_RESOLVED';
   const isReturned = finding.workflowStatus === 'REJECTED';
   // A returned finding is back in the branch's hands, which is the first step of the route.
@@ -334,6 +337,170 @@ function evidenceOrphanRetentionMs(): number {
   return hours * 60 * 60 * 1_000;
 }
 
+// ----------------------------------------------------
+// DÙNG CHUNG GIỮA CÁC ĐƯỜNG GHI VÀ BẢN CHỤP CHO ỨNG DỤNG TRÊN MÁY
+// ----------------------------------------------------
+
+const SUB_ITEM_AUTHORS: UserRole[] = ['INTERNAL_OFFICER', 'SUPERVISOR'];
+const SPECIAL_CASE_ROLES: UserRole[] = ['ADMIN', 'SUPERVISOR', 'INTERNAL_OFFICER', 'INTERNAL_APPROVER', 'BRANCH_INPUT'];
+
+export function canAddSubItem(finding: Finding, user: UserProfile): boolean {
+  return SUB_ITEM_AUTHORS.some(role => user.roles.includes(role)) && finding.workflowStatus !== 'WAIVED_RESOLVED';
+}
+
+export function canAddEvidence(finding: Finding, user: UserProfile): boolean {
+  return user.roles.includes('BRANCH_INPUT') && canManageEvidenceAtBranch(finding.workflowStatus);
+}
+
+/** Dấu sao chỉ đổi được khi mọi mã lỗi của khách hàng còn ở bước chi nhánh. `finding` thay cho bản đang lưu. */
+export function canToggleSpecialCase(finding: Finding, user: UserProfile): boolean {
+  return SPECIAL_CASE_ROLES.some(role => user.roles.includes(role)) && findingStore.byCustomer(finding.branchCode, finding.cif)
+    .map(item => (item.id === finding.id ? finding : item))
+    .every(item => item.workflowStatus === 'PENDING' || item.workflowStatus === 'REJECTED');
+}
+
+/** Lý do người này chưa đánh giá được ý sai sót của hồ sơ, hoặc null khi được. */
+export function subItemReviewDenial(finding: Finding, user: UserProfile): HttpProblem | null {
+  const branchReview = user.roles.includes('BRANCH_CONTROLLER') && finding.workflowStatus === 'SUBMITTED_BRANCH';
+  const branchLeaderReview = user.roles.includes('BRANCH_LEADER') && finding.workflowStatus === 'SUBMITTED_BRANCH_LEADER';
+  const internalReview = user.roles.some(role => ['SUPERVISOR', 'INTERNAL_APPROVER'].includes(role)) && finding.workflowStatus === 'SUBMITTED_INTERNAL';
+  if (!branchReview && !branchLeaderReview && !internalReview) {
+    return new HttpProblem(409, 'SUB_ITEM_REVIEW_NOT_ALLOWED', 'Chưa đến bước đánh giá ý sai sót', 'Tài khoản hoặc trạng thái hồ sơ không phù hợp để đánh giá từng ý sai sót.');
+  }
+  const reviewStage = approvalStageForStatus(finding.workflowStatus);
+  const assignedReviewer = reviewStage ? pinnedApproverForStage(finding.approvalRoute, reviewStage) : undefined;
+  if (assignedReviewer && assignedReviewer !== user.id) {
+    return new HttpProblem(403, 'APPROVER_NOT_ASSIGNED', 'Hồ sơ đã giao cho người khác', 'Chỉ người được giao duyệt bước này mới đánh giá được các ý sai sót.');
+  }
+  return null;
+}
+
+export function submitRouteOptionsFor(finding: Finding, user: UserProfile): SubmitRouteOptions {
+  if (!user.roles.includes('BRANCH_INPUT') || (finding.workflowStatus !== 'PENDING' && finding.workflowStatus !== 'REJECTED')) {
+    return { steps: [], addableSteps: [], addedStages: [] };
+  }
+  const configuredType = configuredWorkflowTypeOf(finding);
+  const isSpecialCase = Boolean(finding.isSpecialCase);
+  const defaultNames = new Map(defaultWorkflowConfig(finding.channelId, 'THREE_TIER').stages.flatMap(step => {
+    const stage = approvalStageForStatus(step.statusCode);
+    return stage ? [[stage, step.stageName] as const] : [];
+  }));
+  const stageNames = new Map(buildFindingApprovalRoute(finding).steps.flatMap(step => {
+    const stage = approvalStageForStatus(step.statusCode);
+    return stage ? [[stage, step.stageName] as const] : [];
+  }));
+  const previous = finding.approvalRoute;
+  const suggestedSoFar = new Set<string>();
+  const describeStage = (stage: ApprovalAssignmentStage): SubmitRouteStep => {
+    const eligible = eligibleRecipientsForStage(finding, stage, user.id, undefined, appState.appUsers);
+    const isHeadOffice = stage === 'INTERNAL_APPROVER';
+    const pinned = pinnedApproverForStage(previous, stage);
+    const suggested = eligible.find(candidate => candidate.id === pinned && !suggestedSoFar.has(candidate.id))
+      ?? (isHeadOffice ? undefined : eligible.find(candidate => !suggestedSoFar.has(candidate.id)));
+    if (suggested) suggestedSoFar.add(suggested.id);
+    return {
+      stage,
+      stageName: stageNames.get(stage) ?? defaultNames.get(stage) ?? handoverStageLabels[stage],
+      options: eligible.map(candidate => ({ id: candidate.id, fullName: candidate.fullName, department: candidate.department })),
+      suggestedUserId: suggested?.id,
+      allowSharedQueue: isHeadOffice,
+    };
+  };
+  const baseStages = routeStagesFor(configuredType, isSpecialCase);
+  const steps = baseStages.map(describeStage);
+  const addableSteps = addableStagesFor(configuredType, isSpecialCase).map(describeStage);
+  const addedStages = routeStagesFor(workflowTypeOf(finding), isSpecialCase).filter(stage => !baseStages.includes(stage));
+  return { steps, addableSteps, addedStages };
+}
+
+/** Danh sách người nhận chỉ dành cho người đang được chuyển bước này; người khác chỉ xem được hồ sơ thì không cần biết ai là người duyệt kế tiếp. */
+export function nextApproversFor(finding: Finding, user: UserProfile): NextApprovalRecipients {
+  const forwardingRoles: Partial<Record<WorkflowStatus, UserRole>> = {
+    PENDING: 'BRANCH_INPUT',
+    REJECTED: 'BRANCH_INPUT',
+    SUBMITTED_BRANCH: 'BRANCH_CONTROLLER',
+    SUBMITTED_BRANCH_LEADER: 'BRANCH_LEADER',
+  };
+  const forwardingRole = forwardingRoles[finding.workflowStatus];
+  if (!forwardingRole || !user.roles.includes(forwardingRole)) return { options: [], allowSharedQueue: false };
+  const nextStatus = workflowService.nextStatusAfterForward(finding, workflowTypeOf(finding));
+  const stage = nextStatus && approvalStageForStatus(nextStatus);
+  if (!stage) return { options: [], allowSharedQueue: false };
+
+  const eligible = eligibleRecipientsForStage(finding, stage, user.id, finding.approvalRoute, appState.appUsers);
+  const route = finding.approvalRoute;
+  const pinnedUserId = stage === 'BRANCH_CONTROLLER' ? route?.branchControllerUserId
+    : stage === 'BRANCH_LEADER' ? route?.branchLeaderUserId : route?.internalApproverUserId;
+  const isHeadOffice = stage === 'INTERNAL_APPROVER';
+  const suggestedUserId = eligible.some(candidate => candidate.id === pinnedUserId)
+    ? pinnedUserId
+    : isHeadOffice ? undefined : eligible[0]?.id;
+  return {
+    stage,
+    options: eligible.map(candidate => ({ id: candidate.id, fullName: candidate.fullName, department: candidate.department })),
+    suggestedUserId,
+    allowSharedQueue: isHeadOffice,
+  };
+}
+
+/** Hồ sơ sau khi nộp theo lựa chọn người duyệt, chưa ghi gì. */
+export function submittedFinding(finding: Finding, dto: SubmitBranchCommandDTO, user: UserProfile): Finding {
+  const configuredType = configuredWorkflowTypeOf(finding);
+  const selections = dto.approverSelections ?? {};
+  // Người nộp chỉ thêm được bước kiểm soát, không bỏ được bước loại báo cáo đã bắt buộc.
+  const workflowType = submitWorkflowType(configuredType, selections);
+  // Không chọn người nhận thì lấy người mặc định. Dấu sao quyết định có bước Lãnh đạo chi nhánh hay không.
+  // Tuyến mới chỉ đặt lên bản nháp: hồ sơ đang sống chỉ nhận nó sau khi bước chuyển được chấp nhận,
+  // để lệnh bị từ chối không đổi người duyệt (không tăng phiên bản, không ghi sự kiện).
+  let candidate = finding;
+  if (workflowType !== 'ONE_TIER') {
+    const controllerUserId = selections.BRANCH_CONTROLLER ?? requireEligibleRecipient(
+      dto.nextApproverUserId,
+      eligibleRecipientsForStage(finding, 'BRANCH_CONTROLLER', user.id, undefined, appState.appUsers),
+    );
+    const approvalRoute = resolveApprovalRoute(finding, workflowType, user, appState.appUsers, new Date().toISOString(), {
+      controllerUserId,
+      leaderUserId: selections.BRANCH_LEADER,
+      internalApproverUserId: selections.INTERNAL_APPROVER,
+      previous: finding.approvalRoute,
+    });
+    if (!approvalRoute) {
+      throw new HttpProblem(409, 'APPROVAL_ROUTE_UNRESOLVED', 'Chưa xác định được tuyến duyệt', 'Chi nhánh chưa có người kiểm soát hoặc lãnh đạo phù hợp để nhận hồ sơ. Hãy bổ sung người phụ trách trước khi nộp.');
+    }
+    candidate = { ...finding, approvalRoute };
+  }
+  const updated = workflowService.executeSubmitBranch(candidate, dto, user, workflowType);
+  if (workflowType === 'ONE_TIER') {
+    const headOfficeUserId = selections.INTERNAL_APPROVER ?? requireEligibleRecipient(
+      dto.nextApproverUserId,
+      eligibleRecipientsForStage(finding, 'INTERNAL_APPROVER', user.id, undefined, appState.appUsers),
+    );
+    if (headOfficeUserId) {
+      updated.approvalRoute = {
+        ...pinStageApprover(finding.approvalRoute, 'INTERNAL_APPROVER', headOfficeUserId, new Date().toISOString()),
+        assignedByUserId: user.id,
+      };
+    }
+  }
+  updated.routeWorkflowType = workflowType !== configuredType ? workflowType : undefined;
+  return updated;
+}
+
+/** Hồ sơ đầy đủ mà các đường ghi ý sai sót và dấu sao trả về. */
+function writtenFinding(finding: Finding, history: WorkflowEvent[] = appState.workflowEvents.filter(event => event.findingId === finding.id)) {
+  return {
+    ...finding,
+    evidenceCount: availableEvidencesForFinding(finding.id).length,
+    evidences: visibleEvidencesForFinding(finding.id),
+    history,
+  };
+}
+
+/** Khóa chống lặp cho đường ghi mà giao diện web không gửi khóa: chỉ dùng khi lời gọi có gửi. */
+async function optionalIdempotency(request: FastifyRequest, user: UserProfile, body: unknown) {
+  return request.headers['idempotency-key'] ? idempotencyContext<ReturnType<typeof writtenFinding>>(request, user, body) : undefined;
+}
+
 export function registerFindingRoutes(app: FastifyInstance): void {
 
   app.put('/api/v1/findings/:id/follow', async (req: FastifyRequest<{ Params: { id: string } }>) => {
@@ -408,12 +575,14 @@ export function registerFindingRoutes(app: FastifyInstance): void {
 
   app.post('/api/v1/findings/:id/sub-items', async (req: FastifyRequest<{ Params: { id: string }; Body: unknown }>, reply) => {
     const user = getCurrentUser(req);
-    requireRoles(user, ['INTERNAL_OFFICER', 'SUPERVISOR']);
+    requireRoles(user, SUB_ITEM_AUTHORS);
     const finding = getScopedFindingOrThrow(req.params.id, user);
+    const dto = CreateFindingSubItemSchema.parse(req.body);
+    const idempotency = await optionalIdempotency(req, user, dto);
+    if (idempotency?.replay) return reply.code(201).send(idempotency.replay);
     if (finding.workflowStatus === 'WAIVED_RESOLVED') {
       throw new HttpProblem(409, 'FINDING_ALREADY_RESOLVED', 'Hồ sơ đã đóng', 'Không thể bổ sung ý sai sót vào hồ sơ đã đóng.');
     }
-    const dto = CreateFindingSubItemSchema.parse(req.body);
     if (dto.expectedVersion !== finding.version) {
       throw new HttpProblem(409, 'VERSION_CONFLICT', 'Xung đột phiên bản', `Hồ sơ đã được cập nhật (version hiện tại: ${finding.version}, expected: ${dto.expectedVersion}). Hãy tải lại rồi thêm ý sai sót.`);
     }
@@ -432,30 +601,19 @@ export function registerFindingRoutes(app: FastifyInstance): void {
     finding.quantity = subItems.length;
     finding.version += 1;
     finding.updatedAt = now;
-    await commitFindings();
-    return reply.code(201).send({
-      ...finding,
-      evidenceCount: availableEvidencesForFinding(finding.id).length,
-      evidences: visibleEvidencesForFinding(finding.id),
-      history: appState.workflowEvents.filter(event => event.findingId === finding.id),
-    });
+    const response = writtenFinding(finding);
+    await commitFindings(idempotency ? { completeIdempotency: { context: idempotency, response } } : {});
+    return reply.code(201).send(response);
   });
 
   app.post('/api/v1/findings/:id/sub-items/review', async (req: FastifyRequest<{ Params: { id: string }; Body: unknown }>) => {
     const user = getCurrentUser(req);
     const finding = getScopedFindingOrThrow(req.params.id, user);
-    const branchReview = user.roles.includes('BRANCH_CONTROLLER') && finding.workflowStatus === 'SUBMITTED_BRANCH';
-    const branchLeaderReview = user.roles.includes('BRANCH_LEADER') && finding.workflowStatus === 'SUBMITTED_BRANCH_LEADER';
-    const internalReview = user.roles.some(role => ['SUPERVISOR', 'INTERNAL_APPROVER'].includes(role)) && finding.workflowStatus === 'SUBMITTED_INTERNAL';
-    if (!branchReview && !branchLeaderReview && !internalReview) {
-      throw new HttpProblem(409, 'SUB_ITEM_REVIEW_NOT_ALLOWED', 'Chưa đến bước đánh giá ý sai sót', 'Tài khoản hoặc trạng thái hồ sơ không phù hợp để đánh giá từng ý sai sót.');
-    }
-    const reviewStage = approvalStageForStatus(finding.workflowStatus);
-    const assignedReviewer = reviewStage ? pinnedApproverForStage(finding.approvalRoute, reviewStage) : undefined;
-    if (assignedReviewer && assignedReviewer !== user.id) {
-      throw new HttpProblem(403, 'APPROVER_NOT_ASSIGNED', 'Hồ sơ đã giao cho người khác', 'Chỉ người được giao duyệt bước này mới đánh giá được các ý sai sót.');
-    }
     const dto = ReviewFindingSubItemsSchema.parse(req.body);
+    const idempotency = await optionalIdempotency(req, user, dto);
+    if (idempotency?.replay) return idempotency.replay;
+    const denial = subItemReviewDenial(finding, user);
+    if (denial) throw denial;
     const subItems = finding.subItems ?? [];
     const decisionIds = new Set(dto.decisions.map(item => item.subItemId));
     if (decisionIds.size !== subItems.length || subItems.some(item => !decisionIds.has(item.id))) {
@@ -487,13 +645,10 @@ export function registerFindingRoutes(app: FastifyInstance): void {
       notes: dto.reviewNote,
       createdAt: now,
     };
-    await commitFindings({ events: [reviewEvent] });
-    return {
-      ...finding,
-      evidenceCount: availableEvidencesForFinding(finding.id).length,
-      evidences: visibleEvidencesForFinding(finding.id),
-      history: appState.workflowEvents.filter(event => event.findingId === finding.id),
-    };
+    // Sự kiện vào sổ ngay trong lần ghi dưới đây, nên câu trả lời kể luôn nó.
+    const response = writtenFinding(finding, [...appState.workflowEvents.filter(event => event.findingId === finding.id), reviewEvent]);
+    await commitFindings({ events: [reviewEvent], ...(idempotency ? { completeIdempotency: { context: idempotency, response } } : {}) });
+    return response;
   });
 
   // Finding: Create via Web Form (Direct Ingestion)
@@ -511,74 +666,12 @@ export function registerFindingRoutes(app: FastifyInstance): void {
 
   app.get('/api/v1/findings/:id/submit-route-options', async (req: FastifyRequest<{ Params: { id: string } }>): Promise<SubmitRouteOptions> => {
     const user = getCurrentUser(req);
-    const finding = getScopedFindingOrThrow(req.params.id, user);
-    if (!user.roles.includes('BRANCH_INPUT') || (finding.workflowStatus !== 'PENDING' && finding.workflowStatus !== 'REJECTED')) {
-      return { steps: [], addableSteps: [], addedStages: [] };
-    }
-    const configuredType = configuredWorkflowTypeOf(finding);
-    const isSpecialCase = Boolean(finding.isSpecialCase);
-    const defaultNames = new Map(defaultWorkflowConfig(finding.channelId, 'THREE_TIER').stages.flatMap(step => {
-      const stage = approvalStageForStatus(step.statusCode);
-      return stage ? [[stage, step.stageName] as const] : [];
-    }));
-    const stageNames = new Map(buildFindingApprovalRoute(finding).steps.flatMap(step => {
-      const stage = approvalStageForStatus(step.statusCode);
-      return stage ? [[stage, step.stageName] as const] : [];
-    }));
-    const previous = finding.approvalRoute;
-    const suggestedSoFar = new Set<string>();
-    const describeStage = (stage: ApprovalAssignmentStage): SubmitRouteStep => {
-      const eligible = eligibleRecipientsForStage(finding, stage, user.id, undefined, appState.appUsers);
-      const isHeadOffice = stage === 'INTERNAL_APPROVER';
-      const pinned = pinnedApproverForStage(previous, stage);
-      const suggested = eligible.find(candidate => candidate.id === pinned && !suggestedSoFar.has(candidate.id))
-        ?? (isHeadOffice ? undefined : eligible.find(candidate => !suggestedSoFar.has(candidate.id)));
-      if (suggested) suggestedSoFar.add(suggested.id);
-      return {
-        stage,
-        stageName: stageNames.get(stage) ?? defaultNames.get(stage) ?? handoverStageLabels[stage],
-        options: eligible.map(candidate => ({ id: candidate.id, fullName: candidate.fullName, department: candidate.department })),
-        suggestedUserId: suggested?.id,
-        allowSharedQueue: isHeadOffice,
-      };
-    };
-    const baseStages = routeStagesFor(configuredType, isSpecialCase);
-    const steps = baseStages.map(describeStage);
-    const addableSteps = addableStagesFor(configuredType, isSpecialCase).map(describeStage);
-    const addedStages = routeStagesFor(workflowTypeOf(finding), isSpecialCase).filter(stage => !baseStages.includes(stage));
-    return { steps, addableSteps, addedStages };
+    return submitRouteOptionsFor(getScopedFindingOrThrow(req.params.id, user), user);
   });
 
   app.get('/api/v1/findings/:id/next-approvers', async (req: FastifyRequest<{ Params: { id: string } }>): Promise<NextApprovalRecipients> => {
     const user = getCurrentUser(req);
-    const finding = getScopedFindingOrThrow(req.params.id, user);
-    // Danh sách người nhận chỉ dành cho người đang được chuyển bước này; người khác chỉ xem được hồ sơ thì không cần biết ai là người duyệt kế tiếp.
-    const forwardingRoles: Partial<Record<WorkflowStatus, UserRole>> = {
-      PENDING: 'BRANCH_INPUT',
-      REJECTED: 'BRANCH_INPUT',
-      SUBMITTED_BRANCH: 'BRANCH_CONTROLLER',
-      SUBMITTED_BRANCH_LEADER: 'BRANCH_LEADER',
-    };
-    const forwardingRole = forwardingRoles[finding.workflowStatus];
-    if (!forwardingRole || !user.roles.includes(forwardingRole)) return { options: [], allowSharedQueue: false };
-    const nextStatus = workflowService.nextStatusAfterForward(finding, workflowTypeOf(finding));
-    const stage = nextStatus && approvalStageForStatus(nextStatus);
-    if (!stage) return { options: [], allowSharedQueue: false };
-
-    const eligible = eligibleRecipientsForStage(finding, stage, user.id, finding.approvalRoute, appState.appUsers);
-    const route = finding.approvalRoute;
-    const pinnedUserId = stage === 'BRANCH_CONTROLLER' ? route?.branchControllerUserId
-      : stage === 'BRANCH_LEADER' ? route?.branchLeaderUserId : route?.internalApproverUserId;
-    const isHeadOffice = stage === 'INTERNAL_APPROVER';
-    const suggestedUserId = eligible.some(candidate => candidate.id === pinnedUserId)
-      ? pinnedUserId
-      : isHeadOffice ? undefined : eligible[0]?.id;
-    return {
-      stage,
-      options: eligible.map(candidate => ({ id: candidate.id, fullName: candidate.fullName, department: candidate.department })),
-      suggestedUserId,
-      allowSharedQueue: isHeadOffice,
-    };
+    return nextApproversFor(getScopedFindingOrThrow(req.params.id, user), user);
   });
 
   // Dấu sao thuộc về khách hàng trong một chi nhánh, không thuộc riêng từng mã lỗi.
@@ -587,8 +680,10 @@ export function registerFindingRoutes(app: FastifyInstance): void {
   app.put('/api/v1/findings/:id/special-case', async (req: FastifyRequest<{ Params: { id: string }; Body: unknown }>) => {
     const user = getCurrentUser(req);
     const finding = getScopedFindingOrThrow(req.params.id, user);
-    requireRoles(user, ['ADMIN', 'SUPERVISOR', 'INTERNAL_OFFICER', 'INTERNAL_APPROVER', 'BRANCH_INPUT']);
+    requireRoles(user, SPECIAL_CASE_ROLES);
     const dto = SetFindingSpecialCaseSchema.parse(req.body);
+    const idempotency = await optionalIdempotency(req, user, dto);
+    if (idempotency?.replay) return idempotency.replay;
     if (dto.expectedVersion !== finding.version) {
       throw new HttpProblem(409, 'VERSION_CONFLICT', 'Xung đột phiên bản', `Hồ sơ đã được cập nhật (version hiện tại: ${finding.version}, expected: ${dto.expectedVersion}). Hãy tải lại rồi đánh dấu.`);
     }
@@ -626,13 +721,9 @@ export function registerFindingRoutes(app: FastifyInstance): void {
         cif: finding.cif,
       }, user);
     }
-    await commitFindings();
-    return {
-      ...finding,
-      evidenceCount: availableEvidencesForFinding(finding.id).length,
-      evidences: visibleEvidencesForFinding(finding.id),
-      history: appState.workflowEvents.filter(event => event.findingId === finding.id),
-    };
+    const response = writtenFinding(finding);
+    await commitFindings(idempotency ? { completeIdempotency: { context: idempotency, response } } : {});
+    return response;
   });
 
   app.get('/api/v1/findings/:id/approval-route', async (req: FastifyRequest<{ Params: { id: string } }>) => {
@@ -740,40 +831,7 @@ export function registerFindingRoutes(app: FastifyInstance): void {
       // Kiểm tra bằng chứng trước để chi nhánh gặp lỗi này đầu tiên.
       requireAvailableEvidence(finding);
       validateApproverSelections(finding, workflowType, user, selections);
-      // Không chọn người nhận thì lấy người mặc định. Dấu sao quyết định có bước Lãnh đạo chi nhánh hay không.
-      // Tuyến mới chỉ đặt lên bản nháp: hồ sơ đang sống chỉ nhận nó sau khi bước chuyển được chấp nhận,
-      // để lệnh bị từ chối không đổi người duyệt (không tăng phiên bản, không ghi sự kiện).
-      let candidate = finding;
-      if (workflowType !== 'ONE_TIER') {
-        const controllerUserId = selections.BRANCH_CONTROLLER ?? requireEligibleRecipient(
-          dto.nextApproverUserId,
-          eligibleRecipientsForStage(finding, 'BRANCH_CONTROLLER', user.id, undefined, appState.appUsers),
-        );
-        const approvalRoute = resolveApprovalRoute(finding, workflowType, user, appState.appUsers, new Date().toISOString(), {
-          controllerUserId,
-          leaderUserId: selections.BRANCH_LEADER,
-          internalApproverUserId: selections.INTERNAL_APPROVER,
-          previous: finding.approvalRoute,
-        });
-        if (!approvalRoute) {
-          throw new HttpProblem(409, 'APPROVAL_ROUTE_UNRESOLVED', 'Chưa xác định được tuyến duyệt', 'Chi nhánh chưa có người kiểm soát hoặc lãnh đạo phù hợp để nhận hồ sơ. Hãy bổ sung người phụ trách trước khi nộp.');
-        }
-        candidate = { ...finding, approvalRoute };
-      }
-      const updated = workflowService.executeSubmitBranch(candidate, dto, user, workflowType);
-      if (workflowType === 'ONE_TIER') {
-        const headOfficeUserId = selections.INTERNAL_APPROVER ?? requireEligibleRecipient(
-          dto.nextApproverUserId,
-          eligibleRecipientsForStage(finding, 'INTERNAL_APPROVER', user.id, undefined, appState.appUsers),
-        );
-        if (headOfficeUserId) {
-          updated.approvalRoute = {
-            ...pinStageApprover(finding.approvalRoute, 'INTERNAL_APPROVER', headOfficeUserId, new Date().toISOString()),
-            assignedByUserId: user.id,
-          };
-        }
-      }
-      updated.routeWorkflowType = workflowType !== configuredType ? workflowType : undefined;
+      const updated = submittedFinding(finding, dto, user);
       Object.assign(finding, updated);
 
       const workflowEvent: WorkflowEvent = {
